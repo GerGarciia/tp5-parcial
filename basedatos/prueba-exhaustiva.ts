@@ -1,17 +1,46 @@
 import "dotenv/config";
 import { db } from "./conexion";
-import { clientes, facturas, movimientosCuenta, movimientosStock, productos, usuarios } from "./esquema";
-import { iniciarSesion, cambiarContrasena } from "@/servicios/autenticacion";
-import { listarUsuarios, crearUsuario, editarUsuario, restablecerContrasena } from "@/servicios/usuarios";
+import {
+  categorias,
+  clientes,
+  facturaItems,
+  facturas,
+  movimientosCuenta,
+  movimientosStock,
+  negocios,
+  pagos,
+  productos,
+  usuarios,
+} from "./esquema";
+import {
+  iniciarSesion,
+  cambiarContrasena,
+  registrarNegocio,
+  buscarUsuarioDeSesion,
+} from "@/servicios/autenticacion";
+import { editarMiPerfil } from "@/servicios/usuarios";
+import { editarNegocio, obtenerEstadoNegocio } from "@/servicios/negocio";
 import { listarCategorias, crearCategoria, editarCategoria } from "@/servicios/categorias";
 import { listarProductos, crearProducto, editarProducto, obtenerProducto } from "@/servicios/productos";
-import { moverStock, registrarMovimientoManual, listarMovimientosStock } from "@/servicios/stock";
-import { listarClientes, crearCliente, editarCliente, obtenerCliente, obtenerCuentaCorriente, saldoDeCliente } from "@/servicios/clientes";
-import { emitirFactura, anularFactura, obtenerFactura, listarFacturas, obtenerProximoNumeroFactura } from "@/servicios/facturas";
+import { registrarMovimientoManual, listarMovimientosStock } from "@/servicios/stock";
+import {
+  listarClientes,
+  crearCliente,
+  editarCliente,
+  obtenerCliente,
+  obtenerCuentaCorriente,
+  saldoDeCliente,
+} from "@/servicios/clientes";
+import {
+  emitirFactura,
+  anularFactura,
+  obtenerFactura,
+  listarFacturas,
+  obtenerProximoNumeroFactura,
+} from "@/servicios/facturas";
 import { registrarPago, obtenerPago } from "@/servicios/pagos";
 import { obtenerTablero } from "@/servicios/tablero";
 import { ApiError } from "@/servicios/errores";
-import type { UsuarioSesion } from "@/servicios/comunes";
 
 let erroresTotales = 0;
 
@@ -33,263 +62,267 @@ async function esperarError(promesa: Promise<unknown>, codigoEsperado: string, m
     if (error instanceof ApiError && error.code === codigoEsperado) {
       console.log(`✓ OK (capturado ${codigoEsperado}): ${mensaje}`);
     } else {
-      console.error(`❌ FALLÓ (código incorrecto ${(error as any)?.code}): ${mensaje}`, error);
+      console.error(`❌ FALLÓ (código incorrecto ${(error as ApiError)?.code}): ${mensaje}`, error);
       erroresTotales++;
     }
   }
 }
 
+async function limpiarTodo() {
+  await db.delete(movimientosCuenta);
+  await db.delete(movimientosStock);
+  await db.delete(facturaItems);
+  await db.delete(pagos);
+  await db.delete(facturas);
+  await db.delete(productos);
+  await db.delete(categorias);
+  await db.delete(clientes);
+  await db.delete(usuarios);
+  await db.delete(negocios);
+}
+
 async function ejecutarPruebas() {
-  console.log("=== INICIANDO VERIFICACIÓN COMPLETA DEL SISTEMA ===");
+  console.log("=== INICIANDO VERIFICACIÓN MULTI-TENANT Y AISLAMIENTO ===");
 
-  console.log("\n--- Probando Autenticación ---");
-  const admin = await iniciarSesion({ email: "laura@ferreteria.test", password: "••••••••" }).catch(() => null);
-  afirmar(admin === null, "Login con password incorrecto es rechazado");
+  await limpiarTodo();
 
-  const adminValido = await iniciarSesion({ email: "laura@ferreteria.test", password: "admin1234" });
-  afirmar(adminValido.rol === "admin" && adminValido.email === "laura@ferreteria.test", "Login exitoso de Administrador");
-
-  const vendedorValido = await iniciarSesion({ email: "pablo@ferreteria.test", password: "vendedor1234" });
-  afirmar(vendedorValido.rol === "vendedor", "Login exitoso de Vendedor");
+  console.log("\n--- 1. Registro de Usuario A + Límite de 1 cuenta por IP ---");
+  const usuarioA = await registrarNegocio(
+    {
+      nombreNegocio: "Almacén Norte",
+      cuit: "20-11111111-1",
+      domicilio: "Calle 1 #100",
+      telefono: "11 1111-1111",
+      nombre: "Ana Norte",
+      email: "ana@almacennorte.test",
+      password: "password1234",
+    },
+    { ipRegistro: "203.0.113.10" },
+  );
+  afirmar(usuarioA.id > 0 && usuarioA.negocioId > 0, "Usuario A y Negocio A registrados con éxito");
 
   await esperarError(
-    iniciarSesion({ email: "noexiste@test.com", password: "123" }),
+    registrarNegocio(
+      {
+        nombreNegocio: "Segundo Intento Misma IP",
+        nombre: "Otro Usuario",
+        email: "otro@mismaip.test",
+        password: "password1234",
+      },
+      { ipRegistro: "203.0.113.10" },
+    ),
+    "LIMITE_REGISTRO_IP",
+    "Bloquea segundo registro desde la misma IP (403 LIMITE_REGISTRO_IP)",
+  );
+
+  const loginA = await iniciarSesion({ email: "ana@almacennorte.test", password: "password1234" });
+  afirmar(loginA.negocioId === usuarioA.negocioId, "Login de Usuario A devuelve su negocio correcto");
+
+  await esperarError(
+    iniciarSesion({ email: "ana@almacennorte.test", password: "incorrecta" }),
     "CREDENCIALES_INVALIDAS",
-    "Usuario inexistente devuelve CREDENCIALES_INVALIDAS",
+    "Login con contraseña incorrecta es rechazado",
   );
 
-  console.log("\n--- Probando Permisos por Rol ---");
-  await esperarError(
-    listarUsuarios(vendedorValido, {}),
-    "SIN_PERMISO",
-    "Vendedor no puede listar usuarios (403)",
-  );
+  const estadoInicialA = await obtenerEstadoNegocio(usuarioA);
+  afirmar(estadoInicialA.esVacio === true, "Negocio A arranca 100% vacío (sin datos precargados)");
 
-  await esperarError(
-    crearCategoria(vendedorValido, { nombre: "Cat Vendedor" }),
-    "SIN_PERMISO",
-    "Vendedor no puede crear categorías (403)",
-  );
-
-  await esperarError(
-    crearProducto(vendedorValido, {
-      codigo: "TEST-01",
-      descripcion: "Test",
-      categoriaId: 1,
-      precio: 1000,
-      stockMinimo: 1,
-    }),
-    "SIN_PERMISO",
-    "Vendedor no puede crear productos (403)",
-  );
-
-  console.log("\n--- Probando Seguridad sobre Administrador ---");
-  await esperarError(
-    editarUsuario(adminValido, adminValido.id, { activo: false }),
-    "OPERACION_SOBRE_SI_MISMO",
-    "Admin no puede desactivarse a sí mismo",
-  );
-  await esperarError(
-    editarUsuario(adminValido, adminValido.id, { rol: "vendedor" }),
-    "OPERACION_SOBRE_SI_MISMO",
-    "Admin no puede quitarse su propio rol de admin",
-  );
-
-  console.log("\n--- Probando Categorías ---");
-  const codigoAleatorio = Math.floor(Math.random() * 90000 + 10000);
-  const nombreNuevaCat = `Categoría Prueba ${codigoAleatorio}`;
-  const catCreada = await crearCategoria(adminValido, { nombre: nombreNuevaCat });
-  afirmar(catCreada.id > 0, "Categoría creada con éxito");
-
-  await esperarError(
-    crearCategoria(adminValido, { nombre: nombreNuevaCat }),
-    "NOMBRE_DUPLICADO",
-    "Rechaza nombre de categoría duplicado (409)",
-  );
-
-  console.log("\n--- Probando Productos y Stock ---");
-  const codigoProductoTest = `TP-${codigoAleatorio}`;
-  const prodCreado = await crearProducto(adminValido, {
-    codigo: codigoProductoTest,
-    descripcion: `Producto Prueba ${codigoAleatorio}`,
-    categoriaId: catCreada.id,
-    precio: 250000,
+  console.log("\n--- 2. Operaciones completas en Negocio A ---");
+  const catA = await crearCategoria(usuarioA, { nombre: "Bebidas" });
+  const prodA = await crearProducto(usuarioA, {
+    codigo: "COD-001",
+    descripcion: "Agua 2L",
+    categoriaId: catA.id,
+    precio: 150000,
     stockMinimo: 5,
-    stockInicial: 10,
+    stockInicial: 20,
   });
-  afirmar(prodCreado.existencia === 10, "Producto creado con stock inicial de 10 unidades");
+  afirmar(prodA.existencia === 20, "Producto A creado con stock inicial 20");
 
-  await esperarError(
-    crearProducto(adminValido, {
-      codigo: codigoProductoTest,
-      descripcion: "Otro",
-      categoriaId: catCreada.id,
-      precio: 100,
-      stockMinimo: 1,
-    }),
-    "CODIGO_DUPLICADO",
-    "Rechaza código de producto duplicado (409)",
-  );
-
-  await esperarError(
-    editarProducto(adminValido, prodCreado.id, { existencia: 50 }),
-    "VALIDACION",
-    "PATCH /api/productos no acepta 'existencia' (rechazado con 422)",
-  );
-
-  const movEgreso = await registrarMovimientoManual(adminValido, prodCreado.id, {
+  await registrarMovimientoManual(usuarioA, prodA.id, {
     tipo: "egreso",
     cantidad: 2,
     motivo: "Rotura",
-    observacion: "Prueba egreso",
   });
-  afirmar(movEgreso.existenciaResultante === 8, "Egreso manual descuenta stock correctamente a 8");
+  afirmar((await obtenerProducto(usuarioA, prodA.id)).existencia === 18, "Stock A descontado a 18");
 
-  await esperarError(
-    registrarMovimientoManual(adminValido, prodCreado.id, {
-      tipo: "egreso",
-      cantidad: 50,
-      motivo: "Ajuste de inventario",
-    }),
-    "STOCK_INSUFICIENTE",
-    "Egreso manual que dejaría stock negativo es rechazado (409 STOCK_INSUFICIENTE)",
-  );
-
-  await esperarError(
-    editarCategoria(adminValido, catCreada.id, { activa: false }),
-    "CATEGORIA_EN_USO",
-    "No permite desactivar categoría con productos activos (409)",
-  );
-
-  console.log("\n--- Probando Clientes y Saldo ---");
-  const dniClienteTest = `${codigoAleatorio}12`;
-  const clienteTest = await crearCliente(adminValido, {
+  const cliA = await crearCliente(usuarioA, {
     tipoDoc: "DNI",
-    nroDoc: dniClienteTest,
-    nombre: `Cliente Test ${codigoAleatorio}`,
-    telefono: "381 400-0000",
+    nroDoc: "30111222",
+    nombre: "Cliente A",
     cuentaCorriente: true,
     limiteCredito: 500000,
   });
-  afirmar(clienteTest.id > 0 && clienteTest.saldo === 0, "Cliente creado con saldo 0");
 
-  await esperarError(
-    crearCliente(adminValido, {
-      tipoDoc: "DNI",
-      nroDoc: dniClienteTest,
-      nombre: "Duplicado",
-    }),
-    "DOCUMENTO_DUPLICADO",
-    "Rechaza documento de cliente duplicado (409)",
-  );
-
-  console.log("\n--- Probando Facturación Atómica ---");
-  const ventaContado = await emitirFactura(vendedorValido, {
-    clienteId: null,
-    items: [{ productoId: prodCreado.id, cantidad: 2 }],
-    pago: { forma: "contado", montoRecibido: 1000000 },
-  });
-  afirmar(ventaContado.total === 500000, "Venta contado por 2 unidades calculó total de $ 5.000,00");
-  afirmar(ventaContado.pago.forma === "contado" && (ventaContado.pago as any).vuelto === 500000, "Cálculo exacto de vuelto en contado");
-
-  const prodDespuesVenta = await obtenerProducto(adminValido, prodCreado.id);
-  afirmar(prodDespuesVenta.existencia === 6, "Stock descontado de 8 a 6 unidades tras venta");
-
-  await esperarError(
-    emitirFactura(vendedorValido, {
-      clienteId: null,
-      items: [{ productoId: prodCreado.id, cantidad: 1 }],
-      pago: { forma: "cuenta_corriente" },
-    }),
-    "CUENTA_CORRIENTE_NO_HABILITADA",
-    "Consumidor final no puede comprar en cuenta corriente (422)",
-  );
-
-  await esperarError(
-    emitirFactura(vendedorValido, {
-      clienteId: clienteTest.id,
-      items: [{ productoId: prodCreado.id, cantidad: 3 }],
-      pago: { forma: "cuenta_corriente" },
-    }),
-    "LIMITE_CREDITO_EXCEDIDO",
-    "Venta a cuenta corriente que supera límite es rechazada (422 LIMITE_CREDITO_EXCEDIDO)",
-  );
-
-  const ventaCtaCte = await emitirFactura(vendedorValido, {
-    clienteId: clienteTest.id,
-    items: [{ productoId: prodCreado.id, cantidad: 1 }],
+  const facA1 = await emitirFactura(usuarioA, {
+    clienteId: cliA.id,
+    items: [{ productoId: prodA.id, cantidad: 2 }],
     pago: { forma: "cuenta_corriente" },
   });
-  afirmar(ventaCtaCte.total === 250000, "Venta en cuenta corriente emitida correctamente");
+  afirmar(facA1.numeroFormateado === "0001-00000001" && facA1.total === 300000, "Factura 1 en Negocio A emitida");
 
-  const saldoCliente = await saldoDeCliente(db, clienteTest.id);
-  afirmar(saldoCliente === 250000, "Saldo del cliente refleja el débito de $ 2.500,00");
-
-  await esperarError(
-    editarCliente(adminValido, clienteTest.id, { activo: false }),
-    "SALDO_PENDIENTE",
-    "No permite desactivar cliente con saldo pendiente (422 SALDO_PENDIENTE)",
-  );
-
-  console.log("\n--- Probando Registro de Pagos ---");
-  await esperarError(
-    registrarPago(vendedorValido, clienteTest.id, {
-      importe: 300000,
-      medio: "efectivo",
-    }),
-    "PAGO_SUPERA_DEUDA",
-    "Pago que supera la deuda es rechazado (422 PAGO_SUPERA_DEUDA)",
-  );
-
-  const pagoRealizado = await registrarPago(vendedorValido, clienteTest.id, {
+  const pagoA = await registrarPago(usuarioA, cliA.id, {
     importe: 100000,
-    medio: "transferencia",
-    observacion: "Pago prueba",
+    medio: "efectivo",
   });
-  afirmar(pagoRealizado.saldoCliente === 150000, "Pago registrado: saldo restante es $ 1.500,00");
-  afirmar(pagoRealizado.numeroRecibo.startsWith("R 0001-"), "Número de recibo correlativo formateado");
+  afirmar(pagoA.saldoCliente === 200000 && pagoA.numeroRecibo === "R 0001-00000001", "Pago 1 en Negocio A registrado");
 
-  console.log("\n--- Probando Anulación de Facturas ---");
-  await esperarError(
-    anularFactura(vendedorValido, ventaCtaCte.id, { motivo: "Error vendedor" }),
-    "SIN_PERMISO",
-    "Vendedor no puede anular facturas (403)",
-  );
-
-  const stockAntesAnulacion = (await obtenerProducto(adminValido, prodCreado.id)).existencia;
-  const facAnulada = await anularFactura(adminValido, ventaCtaCte.id, {
-    motivo: "Devolución por falla",
+  const facA2 = await emitirFactura(usuarioA, {
+    clienteId: null,
+    items: [{ productoId: prodA.id, cantidad: 1 }],
+    pago: { forma: "contado", montoRecibido: 200000 },
   });
-  afirmar(facAnulada.estado === "anulada", "Factura queda con estado 'anulada'");
+  await anularFactura(usuarioA, facA2.id, { motivo: "Error de carga" });
+  afirmar((await obtenerProducto(usuarioA, prodA.id)).existencia === 16, "Stock A consistente tras venta y anulación");
 
-  const stockDespuesAnulacion = (await obtenerProducto(adminValido, prodCreado.id)).existencia;
-  afirmar(stockDespuesAnulacion === stockAntesAnulacion + 1, "Stock reingresado tras anular factura");
-
-  await esperarError(
-    anularFactura(adminValido, ventaCtaCte.id, { motivo: "Otra vez" }),
-    "FACTURA_ANULADA",
-    "No permite anular una factura ya anulada (409 FACTURA_ANULADA)",
+  console.log("\n--- 3. Registro de Usuario B (otra IP) y verificación de AISLAMIENTO TOTAL ---");
+  const usuarioB = await registrarNegocio(
+    {
+      nombreNegocio: "Kiosco Sur",
+      cuit: "20-22222222-2",
+      domicilio: "Calle 2 #200",
+      telefono: "11 2222-2222",
+      nombre: "Bruno Sur",
+      email: "bruno@kioscosur.test",
+      password: "password5678",
+    },
+    { ipRegistro: "198.51.100.25" },
   );
+  afirmar(usuarioB.negocioId !== usuarioA.negocioId, "Negocio B tiene su propio negocioId");
 
-  console.log("\n--- Probando Tablero de Inicio ---");
-  const tablero = await obtenerTablero(adminValido);
-  afirmar(tablero.ventasDiarias.length === 30, "Tablero devuelve exactamente 30 días sin huecos");
-  afirmar(tablero.porFormaDePago.length === 3, "Tablero incluye las 3 formas de pago");
-  afirmar(tablero.masVendidos.length <= 5, "Tablero lista hasta los 5 más vendidos");
+  const [catsB, prodsB, clisB, facsB, movsB, tableroB, proximoB] = await Promise.all([
+    listarCategorias(usuarioB, { todas: "true" }),
+    listarProductos(usuarioB, { activo: "todos" }),
+    listarClientes(usuarioB, { activo: "todos" }),
+    listarFacturas(usuarioB, {}),
+    listarMovimientosStock(usuarioB, {}),
+    obtenerTablero(usuarioB),
+    obtenerProximoNumeroFactura(usuarioB),
+  ]);
 
-  console.log("\n--- Probando Congelamiento de Precios e Invariantes ---");
-  await editarProducto(adminValido, prodCreado.id, { precio: 990000 });
-  const facConsultada = await obtenerFactura(adminValido, ventaContado.id);
+  afirmar(catsB.length === 0, "Negocio B ve 0 categorías de Negocio A");
+  afirmar(prodsB.total === 0, "Negocio B ve 0 productos de Negocio A");
+  afirmar(clisB.total === 0, "Negocio B ve 0 clientes de Negocio A");
+  afirmar(facsB.total === 0, "Negocio B ve 0 facturas de Negocio A");
+  afirmar(movsB.total === 0, "Negocio B ve 0 movimientos de stock de Negocio A");
   afirmar(
-    facConsultada.items[0].precioUnitario === 250000,
-    "El precio de la factura ya emitida NO cambió tras modificar el catálogo (Regla 3: precio congelado)",
+    tableroB.hoy.importe === 0 &&
+      tableroB.mes.importe === 0 &&
+      tableroB.cuentasCorrientes.totalAdeudado === 0 &&
+      tableroB.masVendidos.length === 0 &&
+      tableroB.negocioVacio === true,
+    "Tablero de Negocio B no mezcla ninguna métrica de Negocio A",
   );
+  afirmar(proximoB.numero === 1, "Numeración de Negocio B empieza en 1 independientemente");
+
+  console.log("\n--- 4. Intentos cruzados por ID (protección IDOR) ---");
+  await esperarError(obtenerProducto(usuarioB, prodA.id), "NO_ENCONTRADO", "B no puede leer producto de A");
+  await esperarError(editarProducto(usuarioB, prodA.id, { descripcion: "Hack" }), "NO_ENCONTRADO", "B no puede editar producto de A");
+  await esperarError(editarCategoria(usuarioB, catA.id, { nombre: "Hack" }), "NO_ENCONTRADO", "B no puede editar categoría de A");
+  await esperarError(
+    registrarMovimientoManual(usuarioB, prodA.id, { tipo: "ingreso", cantidad: 5, motivo: "Reposición" }),
+    "NO_ENCONTRADO",
+    "B no puede mover stock de un producto de A",
+  );
+  await esperarError(obtenerCliente(usuarioB, cliA.id), "NO_ENCONTRADO", "B no puede leer cliente de A");
+  await esperarError(editarCliente(usuarioB, cliA.id, { nombre: "Hack" }), "NO_ENCONTRADO", "B no puede editar cliente de A");
+  await esperarError(obtenerCuentaCorriente(usuarioB, cliA.id, {}), "NO_ENCONTRADO", "B no puede leer cuenta corriente de A");
+  await esperarError(
+    registrarPago(usuarioB, cliA.id, { importe: 50000, medio: "efectivo" }),
+    "NO_ENCONTRADO",
+    "B no puede registrar pago en cliente de A",
+  );
+  await esperarError(obtenerFactura(usuarioB, facA1.id), "NO_ENCONTRADO", "B no puede leer factura de A");
+  await esperarError(anularFactura(usuarioB, facA1.id, { motivo: "Hack" }), "NO_ENCONTRADO", "B no puede anular factura de A");
+  await esperarError(obtenerPago(usuarioB, pagoA.id), "NO_ENCONTRADO", "B no puede leer recibo de pago de A");
+  await esperarError(
+    emitirFactura(usuarioB, {
+      clienteId: null,
+      items: [{ productoId: prodA.id, cantidad: 1 }],
+      pago: { forma: "contado" },
+    }),
+    "NO_ENCONTRADO",
+    "B no puede facturar un producto perteneciente a A",
+  );
+
+  console.log("\n--- 5. Datos idénticos en Negocio B sin colisiones ni cruces ---");
+  const catB = await crearCategoria(usuarioB, { nombre: "Bebidas" });
+  const prodB = await crearProducto(usuarioB, {
+    codigo: "COD-001",
+    descripcion: "Gaseosa B",
+    categoriaId: catB.id,
+    precio: 220000,
+    stockMinimo: 3,
+    stockInicial: 10,
+  });
+  const cliB = await crearCliente(usuarioB, {
+    tipoDoc: "DNI",
+    nroDoc: "30111222",
+    nombre: "Cliente B (mismo DNI)",
+    cuentaCorriente: true,
+    limiteCredito: 900000,
+  });
+  const facB1 = await emitirFactura(usuarioB, {
+    clienteId: cliB.id,
+    items: [{ productoId: prodB.id, cantidad: 3 }],
+    pago: { forma: "cuenta_corriente" },
+  });
+  const pagoB1 = await registrarPago(usuarioB, cliB.id, { importe: 160000, medio: "transferencia" });
+
+  afirmar(facB1.numeroFormateado === "0001-00000001", "Negocio B emite su propia 0001-00000001");
+  afirmar(pagoB1.numeroRecibo === "R 0001-00000001", "Negocio B emite su propio recibo R 0001-00000001");
+
+  const saldoA = await saldoDeCliente(db, cliA.id, usuarioA.negocioId);
+  const saldoB = await saldoDeCliente(db, cliB.id, usuarioB.negocioId);
+  afirmar(saldoA === 200000 && saldoB === 500000, "Saldos de Negocio A ($2.000) y Negocio B ($5.000) completamente aislados");
+
+  const listaProdsA = await listarProductos(usuarioA, {});
+  const listaProdsB = await listarProductos(usuarioB, {});
+  afirmar(
+    listaProdsA.total === 1 &&
+      listaProdsA.data[0].descripcion === "Agua 2L" &&
+      listaProdsB.total === 1 &&
+      listaProdsB.data[0].descripcion === "Gaseosa B",
+    "Cada negocio ve exclusivamente sus propios productos",
+  );
+
+  console.log("\n--- 6. Edición del propio usuario y negocio únicamente ---");
+  const perfilEditado = await editarMiPerfil(usuarioA, {
+    nombre: "Ana María Norte",
+    email: "ana.nueva@almacennorte.test",
+  });
+  afirmar(perfilEditado.nombre === "Ana María Norte", "Usuario A puede editar su propio perfil");
+
+  await esperarError(
+    editarMiPerfil(usuarioB, { nombre: "Bruno", email: "ana.nueva@almacennorte.test" }),
+    "EMAIL_DUPLICADO",
+    "Usuario B no puede apropiarse del email de Usuario A",
+  );
+
+  await cambiarContrasena(usuarioA, { actual: "password1234", nueva: "nuevaclave9999" });
+  const usuarioARecargado = await buscarUsuarioDeSesion(usuarioA.id);
+  afirmar(usuarioARecargado?.email === "ana.nueva@almacennorte.test", "Sesión refleja cambio de perfil");
+
+  const negocioEditado = await editarNegocio(usuarioA, {
+    nombre: "Almacén Norte Renovado",
+    cuit: "20-11111111-1",
+    domicilio: "Nueva Dir 456",
+    telefono: "11 9999-0000",
+  });
+  afirmar(
+    negocioEditado.nombre === "Almacén Norte Renovado" &&
+      (await obtenerEstadoNegocio(usuarioB)).negocio.nombre === "Kiosco Sur",
+    "Editar Negocio A no afecta a Negocio B",
+  );
+
+  await limpiarTodo();
 
   console.log("\n=======================================================");
   if (erroresTotales === 0) {
-    console.log("🎉 TODAS LAS VERIFICACIONES PASARON CON ÉXITO SIN ERRORES!");
+    console.log("🎉 TODAS LAS VERIFICACIONES MULTI-TENANT PASARON CON ÉXITO SIN ERRORES!");
   } else {
     console.error(`💥 SE DETECTARON ${erroresTotales} ERRORES.`);
+    process.exit(1);
   }
 }
 

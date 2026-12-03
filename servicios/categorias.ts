@@ -12,11 +12,17 @@ import { exigirAdmin, validar, type UsuarioSesion } from "./comunes";
 
 const cantidadProductosActivos = sql<number>`(
   select count(*) from ${productos}
-  where ${productos.categoriaId} = "categorias"."id" and ${productos.activo} = 1
+  where ${productos.categoriaId} = "categorias"."id"
+    and ${productos.negocioId} = "categorias"."negocio_id"
+    and ${productos.activo} = 1
 )`;
 
 export async function listarCategorias(usuario: UsuarioSesion, parametros: { todas?: string } = {}) {
   const verTodas = parametros.todas === "true" && usuario.rol === "admin";
+
+  const filtro = verTodas
+    ? eq(categorias.negocioId, usuario.negocioId)
+    : and(eq(categorias.negocioId, usuario.negocioId), eq(categorias.activa, true));
 
   return db
     .select({
@@ -26,7 +32,7 @@ export async function listarCategorias(usuario: UsuarioSesion, parametros: { tod
       cantidadProductos: cantidadProductosActivos,
     })
     .from(categorias)
-    .where(verTodas ? undefined : eq(categorias.activa, true))
+    .where(filtro)
     .orderBy(asc(categorias.nombre));
 }
 
@@ -35,9 +41,12 @@ export async function crearCategoria(usuario: UsuarioSesion, datosSinValidar: un
 
   const datos = validar(esquemaCategoriaNueva, datosSinValidar);
 
-  await verificarNombreLibre(datos.nombre);
+  await verificarNombreLibre(usuario.negocioId, datos.nombre);
 
-  const [categoriaCreada] = await db.insert(categorias).values({ nombre: datos.nombre }).returning();
+  const [categoriaCreada] = await db
+    .insert(categorias)
+    .values({ negocioId: usuario.negocioId, nombre: datos.nombre })
+    .returning();
 
   return categoriaCreada;
 }
@@ -47,16 +56,26 @@ export async function editarCategoria(usuario: UsuarioSesion, idCategoria: numbe
 
   const datos = validar(esquemaCategoriaEdicion, datosSinValidar);
 
-  const categoriaExistente = await db.select().from(categorias).where(eq(categorias.id, idCategoria)).get();
+  const categoriaExistente = await db
+    .select()
+    .from(categorias)
+    .where(and(eq(categorias.id, idCategoria), eq(categorias.negocioId, usuario.negocioId)))
+    .get();
   if (!categoriaExistente) throw noEncontrado("La categoría");
 
-  if (datos.nombre) await verificarNombreLibre(datos.nombre, idCategoria);
+  if (datos.nombre) await verificarNombreLibre(usuario.negocioId, datos.nombre, idCategoria);
 
   if (datos.activa === false) {
     const productoActivo = await db
       .select({ id: productos.id })
       .from(productos)
-      .where(and(eq(productos.categoriaId, idCategoria), eq(productos.activo, true)))
+      .where(
+        and(
+          eq(productos.categoriaId, idCategoria),
+          eq(productos.negocioId, usuario.negocioId),
+          eq(productos.activo, true),
+        ),
+      )
       .get();
 
     if (productoActivo) {
@@ -67,16 +86,20 @@ export async function editarCategoria(usuario: UsuarioSesion, idCategoria: numbe
   const [categoriaEditada] = await db
     .update(categorias)
     .set(datos)
-    .where(eq(categorias.id, idCategoria))
+    .where(and(eq(categorias.id, idCategoria), eq(categorias.negocioId, usuario.negocioId)))
     .returning();
 
   return categoriaEditada;
 }
 
-async function verificarNombreLibre(nombre: string, idQueSeEdita?: number) {
+async function verificarNombreLibre(negocioId: number, nombre: string, idQueSeEdita?: number) {
   const condicion = idQueSeEdita
-    ? and(sql`lower(${categorias.nombre}) = lower(${nombre})`, ne(categorias.id, idQueSeEdita))
-    : sql`lower(${categorias.nombre}) = lower(${nombre})`;
+    ? and(
+        eq(categorias.negocioId, negocioId),
+        sql`lower(${categorias.nombre}) = lower(${nombre})`,
+        ne(categorias.id, idQueSeEdita),
+      )
+    : and(eq(categorias.negocioId, negocioId), sql`lower(${categorias.nombre}) = lower(${nombre})`);
 
   const otraCategoria = await db.select({ id: categorias.id }).from(categorias).where(condicion).get();
 

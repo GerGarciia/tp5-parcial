@@ -16,16 +16,23 @@ const saldoCalculado = sql<number>`coalesce((
   select sum(case when ${movimientosCuenta.tipo} = 'debito' then ${movimientosCuenta.importe} else -${movimientosCuenta.importe} end)
   from ${movimientosCuenta}
   where ${movimientosCuenta.clienteId} = "clientes"."id"
+    and ${movimientosCuenta.negocioId} = "clientes"."negocio_id"
 ), 0)`;
 
-export async function saldoDeCliente(conexion: Conexion, idCliente: number): Promise<number> {
+export async function saldoDeCliente(
+  conexion: Conexion,
+  idCliente: number,
+  negocioId: number,
+): Promise<number> {
   const fila = await conexion
     .select({
       debitos: sum(sql`case when ${movimientosCuenta.tipo} = 'debito' then ${movimientosCuenta.importe} else 0 end`),
       creditos: sum(sql`case when ${movimientosCuenta.tipo} = 'credito' then ${movimientosCuenta.importe} else 0 end`),
     })
     .from(movimientosCuenta)
-    .where(eq(movimientosCuenta.clienteId, idCliente))
+    .where(
+      and(eq(movimientosCuenta.clienteId, idCliente), eq(movimientosCuenta.negocioId, negocioId)),
+    )
     .get();
 
   return Number(fila?.debitos ?? 0) - Number(fila?.creditos ?? 0);
@@ -40,17 +47,17 @@ type FiltrosClientes = {
   pageSize?: string;
 };
 
-export async function listarClientes(_usuario: UsuarioSesion, parametros: FiltrosClientes) {
+export async function listarClientes(usuario: UsuarioSesion, parametros: FiltrosClientes) {
   const { pagina, tamanoPagina, salto } = leerPaginacion(parametros);
 
-  const condiciones = [];
+  const condiciones = [eq(clientes.negocioId, usuario.negocioId)];
 
   if (parametros.q) {
     const textoBuscado = `%${parametros.q}%`;
     const soloDigitos = parametros.q.replace(/\D/g, "");
     condiciones.push(
       soloDigitos
-        ? or(like(clientes.nombre, textoBuscado), like(clientes.nroDoc, `%${soloDigitos}%`))
+        ? or(like(clientes.nombre, textoBuscado), like(clientes.nroDoc, `%${soloDigitos}%`))!
         : like(clientes.nombre, textoBuscado),
     );
   }
@@ -61,9 +68,10 @@ export async function listarClientes(_usuario: UsuarioSesion, parametros: Filtro
 
   const filtro = and(...condiciones);
 
-  const orden = parametros.orden === "saldo" || parametros.conDeuda === "true"
-    ? [desc(saldoCalculado), asc(clientes.nombre)]
-    : [asc(clientes.nombre)];
+  const orden =
+    parametros.orden === "saldo" || parametros.conDeuda === "true"
+      ? [desc(saldoCalculado), asc(clientes.nombre)]
+      : [asc(clientes.nombre)];
 
   const filas = await db
     .select({ cliente: clientes, saldo: saldoCalculado })
@@ -93,17 +101,21 @@ export async function listarClientes(_usuario: UsuarioSesion, parametros: Filtro
   return respuesta;
 }
 
-export async function obtenerCliente(_usuario: UsuarioSesion, idCliente: number) {
-  const clienteEncontrado = await db.select().from(clientes).where(eq(clientes.id, idCliente)).get();
+export async function obtenerCliente(usuario: UsuarioSesion, idCliente: number) {
+  const clienteEncontrado = await db
+    .select()
+    .from(clientes)
+    .where(and(eq(clientes.id, idCliente), eq(clientes.negocioId, usuario.negocioId)))
+    .get();
 
   if (!clienteEncontrado) throw noEncontrado("El cliente");
 
-  const saldo = await saldoDeCliente(db, idCliente);
+  const saldo = await saldoDeCliente(db, idCliente, usuario.negocioId);
 
   const filasFacturas = await db
     .select()
     .from(facturas)
-    .where(eq(facturas.clienteId, idCliente))
+    .where(and(eq(facturas.clienteId, idCliente), eq(facturas.negocioId, usuario.negocioId)))
     .orderBy(desc(facturas.fecha))
     .limit(6);
 
@@ -124,11 +136,12 @@ export async function crearCliente(usuario: UsuarioSesion, datosSinValidar: unkn
 
   const documentoNuevo = datos.nroDoc.replace(/\D/g, "");
 
-  await verificarDocumentoLibre(documentoNuevo);
+  await verificarDocumentoLibre(usuario.negocioId, documentoNuevo);
 
   const [clienteCreado] = await db
     .insert(clientes)
     .values({
+      negocioId: usuario.negocioId,
       tipoDoc: datos.tipoDoc,
       nroDoc: documentoNuevo,
       nombre: datos.nombre,
@@ -146,10 +159,14 @@ export async function crearCliente(usuario: UsuarioSesion, datosSinValidar: unkn
 export async function editarCliente(usuario: UsuarioSesion, idCliente: number, datosSinValidar: unknown) {
   const datos = validar(esquemaClienteEdicion, datosSinValidar);
 
-  const clienteExistente = await db.select().from(clientes).where(eq(clientes.id, idCliente)).get();
+  const clienteExistente = await db
+    .select()
+    .from(clientes)
+    .where(and(eq(clientes.id, idCliente), eq(clientes.negocioId, usuario.negocioId)))
+    .get();
   if (!clienteExistente) throw noEncontrado("El cliente");
 
-  const saldo = await saldoDeCliente(db, idCliente);
+  const saldo = await saldoDeCliente(db, idCliente, usuario.negocioId);
 
   const quiereDesactivar = datos.activo === false;
   const quiereQuitarCuenta = datos.cuentaCorriente === false && clienteExistente.cuentaCorriente;
@@ -162,7 +179,9 @@ export async function editarCliente(usuario: UsuarioSesion, idCliente: number, d
   if (datos.tipoDoc !== undefined) cambios.tipoDoc = datos.tipoDoc;
   if (datos.nroDoc !== undefined) {
     cambios.nroDoc = datos.nroDoc.replace(/\D/g, "");
-    if (cambios.nroDoc !== clienteExistente.nroDoc) await verificarDocumentoLibre(cambios.nroDoc, idCliente);
+    if (cambios.nroDoc !== clienteExistente.nroDoc) {
+      await verificarDocumentoLibre(usuario.negocioId, cambios.nroDoc, idCliente);
+    }
   }
   if (datos.nombre !== undefined) cambios.nombre = datos.nombre;
   if (datos.domicilio !== undefined) cambios.domicilio = datos.domicilio || null;
@@ -172,17 +191,24 @@ export async function editarCliente(usuario: UsuarioSesion, idCliente: number, d
   if (datos.limiteCredito !== undefined) cambios.limiteCredito = datos.limiteCredito;
   if (datos.activo !== undefined) cambios.activo = datos.activo;
 
-  await db.update(clientes).set(cambios).where(eq(clientes.id, idCliente));
+  await db
+    .update(clientes)
+    .set(cambios)
+    .where(and(eq(clientes.id, idCliente), eq(clientes.negocioId, usuario.negocioId)));
 
   return obtenerCliente(usuario, idCliente);
 }
 
 export async function obtenerCuentaCorriente(
-  _usuario: UsuarioSesion,
+  usuario: UsuarioSesion,
   idCliente: number,
   parametros: { desde?: string; hasta?: string },
 ) {
-  const clienteEncontrado = await db.select().from(clientes).where(eq(clientes.id, idCliente)).get();
+  const clienteEncontrado = await db
+    .select()
+    .from(clientes)
+    .where(and(eq(clientes.id, idCliente), eq(clientes.negocioId, usuario.negocioId)))
+    .get();
   if (!clienteEncontrado) throw noEncontrado("El cliente");
 
   let saldoAnterior = 0;
@@ -192,14 +218,27 @@ export async function obtenerCuentaCorriente(
         saldo: sql<number>`coalesce(sum(case when ${movimientosCuenta.tipo} = 'debito' then ${movimientosCuenta.importe} else -${movimientosCuenta.importe} end), 0)`,
       })
       .from(movimientosCuenta)
-      .where(and(eq(movimientosCuenta.clienteId, idCliente), lt(movimientosCuenta.fecha, inicioDelDia(parametros.desde))))
+      .where(
+        and(
+          eq(movimientosCuenta.clienteId, idCliente),
+          eq(movimientosCuenta.negocioId, usuario.negocioId),
+          lt(movimientosCuenta.fecha, inicioDelDia(parametros.desde)),
+        ),
+      )
       .get();
     saldoAnterior = Number(fila?.saldo ?? 0);
   }
 
-  const condiciones = [eq(movimientosCuenta.clienteId, idCliente)];
-  if (parametros.desde) condiciones.push(sql`${movimientosCuenta.fecha} >= ${inicioDelDia(parametros.desde).getTime()}`);
-  if (parametros.hasta) condiciones.push(sql`${movimientosCuenta.fecha} <= ${finDelDia(parametros.hasta).getTime()}`);
+  const condiciones = [
+    eq(movimientosCuenta.clienteId, idCliente),
+    eq(movimientosCuenta.negocioId, usuario.negocioId),
+  ];
+  if (parametros.desde) {
+    condiciones.push(sql`${movimientosCuenta.fecha} >= ${inicioDelDia(parametros.desde).getTime()}`);
+  }
+  if (parametros.hasta) {
+    condiciones.push(sql`${movimientosCuenta.fecha} <= ${finDelDia(parametros.hasta).getTime()}`);
+  }
 
   const filas = await db
     .select()
@@ -248,10 +287,14 @@ export function aClientePublico(cliente: Cliente, saldo: number) {
 
 export type ClientePublico = ReturnType<typeof aClientePublico>;
 
-async function verificarDocumentoLibre(nroDoc: string, idQueSeEdita?: number) {
+async function verificarDocumentoLibre(negocioId: number, nroDoc: string, idQueSeEdita?: number) {
   const condicion = idQueSeEdita
-    ? and(eq(clientes.nroDoc, nroDoc), ne(clientes.id, idQueSeEdita))
-    : eq(clientes.nroDoc, nroDoc);
+    ? and(
+        eq(clientes.negocioId, negocioId),
+        eq(clientes.nroDoc, nroDoc),
+        ne(clientes.id, idQueSeEdita),
+      )
+    : and(eq(clientes.negocioId, negocioId), eq(clientes.nroDoc, nroDoc));
 
   const otroCliente = await db.select({ id: clientes.id }).from(clientes).where(condicion).get();
 

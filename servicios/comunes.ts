@@ -2,11 +2,21 @@ import { z } from "zod";
 
 import { ApiError, sinPermiso } from "./errores";
 
+export type NegocioSesion = {
+  id: number;
+  nombre: string;
+  cuit: string | null;
+  domicilio: string | null;
+  telefono: string | null;
+};
+
 export type UsuarioSesion = {
   id: number;
   nombre: string;
   email: string;
   rol: "admin" | "vendedor";
+  negocioId: number;
+  negocio: NegocioSesion;
 };
 
 export function validar<T>(esquema: z.ZodType<T>, datosSinValidar: unknown): T {

@@ -3,6 +3,7 @@ import { and, count, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/basedatos/conexion";
 
 import {
+  categorias,
   clientes,
   facturaItems,
   facturas,
@@ -14,7 +15,8 @@ import { diaArgentino, finDelDia, inicioDelDia } from "@/lib/formato";
 
 import { type UsuarioSesion } from "./comunes";
 
-export async function obtenerTablero(_usuario: UsuarioSesion) {
+export async function obtenerTablero(usuario: UsuarioSesion) {
+  const negocioId = usuario.negocioId;
   const ahora = new Date();
 
   const hoyTexto = diaArgentino(ahora);
@@ -33,6 +35,7 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     .from(facturas)
     .where(
       and(
+        eq(facturas.negocioId, negocioId),
         eq(facturas.estado, "emitida"),
         gte(facturas.fecha, desdeHoy),
         lte(facturas.fecha, hastaHoy),
@@ -47,6 +50,7 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     .from(facturas)
     .where(
       and(
+        eq(facturas.negocioId, negocioId),
         eq(facturas.estado, "emitida"),
         gte(facturas.fecha, desdeMes),
         lte(facturas.fecha, hastaHoy),
@@ -67,7 +71,7 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     })
     .from(movimientosCuenta)
     .innerJoin(clientes, eq(movimientosCuenta.clienteId, clientes.id))
-    .where(eq(clientes.activo, true))
+    .where(and(eq(movimientosCuenta.negocioId, negocioId), eq(clientes.activo, true)))
     .groupBy(movimientosCuenta.clienteId)
     .as("saldos_clientes");
 
@@ -89,7 +93,13 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
   const [{ cantidadBajoMinimo }] = await db
     .select({ cantidadBajoMinimo: count() })
     .from(productos)
-    .where(and(eq(productos.activo, true), lt(productos.existencia, productos.stockMinimo)));
+    .where(
+      and(
+        eq(productos.negocioId, negocioId),
+        eq(productos.activo, true),
+        lt(productos.existencia, productos.stockMinimo),
+      ),
+    );
 
   const listaUltimos30Dias: string[] = [];
   for (let i = 29; i >= 0; i--) {
@@ -103,6 +113,7 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     .from(facturas)
     .where(
       and(
+        eq(facturas.negocioId, negocioId),
         eq(facturas.estado, "emitida"),
         gte(facturas.fecha, desde30Dias),
         lte(facturas.fecha, hastaHoy),
@@ -132,6 +143,7 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     .from(facturas)
     .where(
       and(
+        eq(facturas.negocioId, negocioId),
         eq(facturas.estado, "emitida"),
         gte(facturas.fecha, desdeMes),
         lte(facturas.fecha, hastaHoy),
@@ -166,6 +178,7 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     .innerJoin(facturas, eq(facturaItems.facturaId, facturas.id))
     .where(
       and(
+        eq(facturas.negocioId, negocioId),
         eq(facturas.estado, "emitida"),
         gte(facturas.fecha, desdeMes),
         lte(facturas.fecha, hastaHoy),
@@ -182,6 +195,19 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     unidades: Number(fila.unidades),
     importe: Number(fila.importe),
   }));
+
+  const [[{ totalProd }], [{ totalCat }], [{ totalCli }], [{ totalFac }]] = await Promise.all([
+    db.select({ totalProd: count() }).from(productos).where(eq(productos.negocioId, negocioId)),
+    db.select({ totalCat: count() }).from(categorias).where(eq(categorias.negocioId, negocioId)),
+    db.select({ totalCli: count() }).from(clientes).where(eq(clientes.negocioId, negocioId)),
+    db.select({ totalFac: count() }).from(facturas).where(eq(facturas.negocioId, negocioId)),
+  ]);
+
+  const negocioVacio =
+    Number(totalProd) === 0 &&
+    Number(totalCat) === 0 &&
+    Number(totalCli) === 0 &&
+    Number(totalFac) === 0;
 
   return {
     hoy: {
@@ -203,6 +229,7 @@ export async function obtenerTablero(_usuario: UsuarioSesion) {
     ventasDiarias,
     porFormaDePago,
     masVendidos,
+    negocioVacio,
   };
 }
 

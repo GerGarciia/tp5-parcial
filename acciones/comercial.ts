@@ -8,16 +8,18 @@ import { cambiarContrasena } from "@/servicios/autenticacion";
 import { crearCategoria, editarCategoria } from "@/servicios/categorias";
 import { crearCliente, editarCliente } from "@/servicios/clientes";
 import { anularFactura, emitirFactura } from "@/servicios/facturas";
+import { editarNegocio } from "@/servicios/negocio";
 import { registrarPago } from "@/servicios/pagos";
 import { crearProducto, editarProducto } from "@/servicios/productos";
 import { registrarMovimientoManual } from "@/servicios/stock";
-import { crearUsuario, editarUsuario, restablecerContrasena } from "@/servicios/usuarios";
+import { editarMiPerfil } from "@/servicios/usuarios";
 
 export async function accionCrearCategoria(datosSinValidar: unknown) {
   return ejecutarAccion(async (usuario) => {
     const resultado = await crearCategoria(usuario, datosSinValidar);
     revalidatePath("/productos/categorias");
     revalidatePath("/productos");
+    revalidatePath("/");
     return resultado;
   });
 }
@@ -65,6 +67,7 @@ export async function accionCrearCliente(datosSinValidar: unknown) {
     const resultado = await crearCliente(usuario, datosSinValidar);
     revalidatePath("/clientes");
     revalidatePath("/clientes/saldos");
+    revalidatePath("/");
     return resultado;
   });
 }
@@ -115,25 +118,12 @@ export async function accionAnularFactura(idFactura: number, datosSinValidar: un
   });
 }
 
-export async function accionCrearUsuario(datosSinValidar: unknown) {
+export async function accionEditarMiPerfil(datosSinValidar: unknown) {
   return ejecutarAccion(async (usuario) => {
-    const resultado = await crearUsuario(usuario, datosSinValidar);
-    revalidatePath("/usuarios");
+    const resultado = await editarMiPerfil(usuario, datosSinValidar);
+    revalidatePath("/", "layout");
+    revalidatePath("/perfil");
     return resultado;
-  });
-}
-
-export async function accionEditarUsuario(idUsuario: number, datosSinValidar: unknown) {
-  return ejecutarAccion(async (usuario) => {
-    const resultado = await editarUsuario(usuario, idUsuario, datosSinValidar);
-    revalidatePath("/usuarios");
-    return resultado;
-  });
-}
-
-export async function accionRestablecerContrasena(idUsuario: number) {
-  return ejecutarAccion(async (usuario) => {
-    return restablecerContrasena(usuario, idUsuario);
   });
 }
 
@@ -141,5 +131,15 @@ export async function accionCambiarContrasena(datosSinValidar: unknown) {
   return ejecutarAccion(async (usuario) => {
     await cambiarContrasena(usuario, datosSinValidar);
     return { mensaje: "Contraseña actualizada." };
+  });
+}
+
+export async function accionEditarNegocio(datosSinValidar: unknown) {
+  return ejecutarAccion(async (usuario) => {
+    const resultado = await editarNegocio(usuario, datosSinValidar);
+    revalidatePath("/", "layout");
+    revalidatePath("/perfil");
+    revalidatePath("/ventas");
+    return resultado;
   });
 }

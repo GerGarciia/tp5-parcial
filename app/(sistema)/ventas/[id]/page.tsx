@@ -89,10 +89,18 @@ export default async function PaginaDetalleFactura({ params }: Props) {
               <Store className="size-6" />
             </Caja>
             <Apilar className="gap-0.5">
-              <Titulo nivel={2}>Ferretería El Yunque</Titulo>
-              <Texto tamano="xs" tono="suave">
-                Av. Belgrano 1850 · San Miguel de Tucumán · Tel: (0381) 432-1100
-              </Texto>
+              <Titulo nivel={2}>{usuario.negocio.nombre}</Titulo>
+              {(usuario.negocio.domicilio || usuario.negocio.telefono || usuario.negocio.cuit) && (
+                <Texto tamano="xs" tono="suave">
+                  {[
+                    usuario.negocio.domicilio,
+                    usuario.negocio.telefono ? `Tel: ${usuario.negocio.telefono}` : null,
+                    usuario.negocio.cuit ? `CUIT: ${usuario.negocio.cuit}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Texto>
+              )}
               <Texto tamano="xs" tono="suave">
                 Comprobante interno de venta (no válido como factura fiscal)
               </Texto>

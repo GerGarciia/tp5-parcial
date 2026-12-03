@@ -6,8 +6,10 @@ import { noAutenticado } from "@/servicios/errores";
 import type { UsuarioSesion } from "@/servicios/comunes";
 
 export const NOMBRE_COOKIE_SESION = "mostrador_sesion";
+export const NOMBRE_COOKIE_REGISTRO = "mostrador_registro_dispositivo";
 
 const DURACION_SEGUNDOS = 60 * 60 * 24 * 7;
+const DURACION_COOKIE_REGISTRO = 60 * 60 * 24 * 365;
 
 function obtenerSecreto(): Uint8Array {
   const textoSecreto =
@@ -41,6 +43,57 @@ export function opcionesCookieSesion() {
     maxAge: DURACION_SEGUNDOS,
     secure: process.env.NODE_ENV === "production",
   };
+}
+
+export function opcionesCookieRegistro() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: DURACION_COOKIE_REGISTRO,
+    secure: process.env.NODE_ENV === "production",
+  };
+}
+
+export function extraerIpDesdeHeaders(encabezados: Headers): string {
+  const forwarded = encabezados.get("x-forwarded-for");
+  if (forwarded) {
+    const primera = forwarded.split(",")[0]?.trim();
+    if (primera) return normalizarIp(primera);
+  }
+  const realIp = encabezados.get("x-real-ip")?.trim();
+  if (realIp) return normalizarIp(realIp);
+
+  const cfIp = encabezados.get("cf-connecting-ip")?.trim();
+  if (cfIp) return normalizarIp(cfIp);
+
+  return "local";
+}
+
+function normalizarIp(ip: string): string {
+  const limpia = ip.trim().toLowerCase();
+  if (limpia === "::1" || limpia === "127.0.0.1" || limpia === "::ffff:127.0.0.1") {
+    return "local";
+  }
+  return limpia.replace(/^::ffff:/, "");
+}
+
+export async function obtenerIpActual(): Promise<string> {
+  try {
+    const almacenHeaders = await headers();
+    return extraerIpDesdeHeaders(almacenHeaders);
+  } catch {
+    return "local";
+  }
+}
+
+export async function tieneCookieRegistroDispositivo(): Promise<boolean> {
+  try {
+    const almacenCookies = await cookies();
+    return Boolean(almacenCookies.get(NOMBRE_COOKIE_REGISTRO)?.value);
+  } catch {
+    return false;
+  }
 }
 
 export async function obtenerUsuarioActual(): Promise<UsuarioSesion | null> {

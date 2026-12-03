@@ -27,8 +27,8 @@ import {
 import { moverStock } from "./stock";
 import { saldoDeCliente } from "./clientes";
 
-export async function obtenerProximoNumeroFactura(_usuario: UsuarioSesion) {
-  const proximo = await calcularProximoNumero(db);
+export async function obtenerProximoNumeroFactura(usuario: UsuarioSesion) {
+  const proximo = await calcularProximoNumero(db, usuario.negocioId);
 
   return {
     puntoVenta: PUNTO_DE_VENTA,
@@ -43,14 +43,16 @@ export async function emitirFactura(
   opciones: { fecha?: Date } = {},
 ) {
   const compraCliente = validar(esquemaFacturaNueva, datosSinValidar);
+  const negocioId = usuarioVendedor.negocioId;
 
   const idFacturaCreada = await db.transaction(async (tx) => {
-
     const idsProductosPedidos = compraCliente.items.map((item) => item.productoId);
     const productosEncontrados = await tx
       .select()
       .from(productos)
-      .where(inArray(productos.id, idsProductosPedidos));
+      .where(
+        and(inArray(productos.id, idsProductosPedidos), eq(productos.negocioId, negocioId)),
+      );
 
     const mapaProductos = new Map(productosEncontrados.map((prod) => [prod.id, prod]));
 
@@ -72,7 +74,7 @@ export async function emitirFactura(
       clienteComprador = await tx
         .select()
         .from(clientes)
-        .where(eq(clientes.id, compraCliente.clienteId))
+        .where(and(eq(clientes.id, compraCliente.clienteId), eq(clientes.negocioId, negocioId)))
         .get();
 
       if (!clienteComprador || !clienteComprador.activo) {
@@ -142,7 +144,7 @@ export async function emitirFactura(
     }
 
     if (compraCliente.pago.forma === "cuenta_corriente" && clienteComprador) {
-      const saldoActualCliente = await saldoDeCliente(tx, clienteComprador.id);
+      const saldoActualCliente = await saldoDeCliente(tx, clienteComprador.id, negocioId);
       const nuevoSaldoCliente = saldoActualCliente + totalFactura;
 
       if (
@@ -165,7 +167,7 @@ export async function emitirFactura(
       }
     }
 
-    const numeroAsignado = await calcularProximoNumero(tx);
+    const numeroAsignado = await calcularProximoNumero(tx, negocioId);
     const fechaEmision = opciones.fecha ?? new Date();
     const numeroFormateado = formatearNumeroFactura(PUNTO_DE_VENTA, numeroAsignado);
 
@@ -175,6 +177,7 @@ export async function emitirFactura(
     const [facturaInsertada] = await tx
       .insert(facturas)
       .values({
+        negocioId,
         puntoVenta: PUNTO_DE_VENTA,
         numero: numeroAsignado,
         fecha: fechaEmision,
@@ -204,6 +207,7 @@ export async function emitirFactura(
 
     for (const renglon of renglonesCalculados) {
       await moverStock(tx, {
+        negocioId,
         productoId: renglon.productoId,
         cantidad: -renglon.cantidad,
         tipo: "venta",
@@ -216,6 +220,7 @@ export async function emitirFactura(
 
     if (compraCliente.pago.forma === "cuenta_corriente" && clienteComprador) {
       await tx.insert(movimientosCuenta).values({
+        negocioId,
         clienteId: clienteComprador.id,
         facturaId: facturaInsertada.id,
         pagoId: null,
@@ -241,12 +246,13 @@ export async function anularFactura(
   exigirAdmin(usuarioAdmin);
 
   const datosAnulacion = validar(esquemaAnulacion, datosSinValidar);
+  const negocioId = usuarioAdmin.negocioId;
 
   await db.transaction(async (tx) => {
     const facturaExistente = await tx
       .select()
       .from(facturas)
-      .where(eq(facturas.id, idFactura))
+      .where(and(eq(facturas.id, idFactura), eq(facturas.negocioId, negocioId)))
       .get();
 
     if (!facturaExistente) throw noEncontrado("La factura");
@@ -269,7 +275,7 @@ export async function anularFactura(
         fechaAnulacion,
         usuarioAnulacionId: usuarioAdmin.id,
       })
-      .where(eq(facturas.id, idFactura));
+      .where(and(eq(facturas.id, idFactura), eq(facturas.negocioId, negocioId)));
 
     const renglones = await tx
       .select()
@@ -278,6 +284,7 @@ export async function anularFactura(
 
     for (const renglon of renglones) {
       await moverStock(tx, {
+        negocioId,
         productoId: renglon.productoId,
         cantidad: renglon.cantidad,
         tipo: "anulacion",
@@ -293,6 +300,7 @@ export async function anularFactura(
       facturaExistente.clienteId !== null
     ) {
       await tx.insert(movimientosCuenta).values({
+        negocioId,
         clienteId: facturaExistente.clienteId,
         facturaId: idFactura,
         pagoId: null,
@@ -319,10 +327,10 @@ type FiltrosFacturas = {
   pageSize?: string;
 };
 
-export async function listarFacturas(_usuario: UsuarioSesion, parametros: FiltrosFacturas) {
+export async function listarFacturas(usuario: UsuarioSesion, parametros: FiltrosFacturas) {
   const { pagina, tamanoPagina, salto } = leerPaginacion(parametros);
 
-  const condiciones = [];
+  const condiciones = [eq(facturas.negocioId, usuario.negocioId)];
 
   if (parametros.desde) condiciones.push(gte(facturas.fecha, inicioDelDia(parametros.desde)));
 
@@ -349,10 +357,7 @@ export async function listarFacturas(_usuario: UsuarioSesion, parametros: Filtro
     const soloDigitos = Number(textoBuscado.replace(/\D/g, ""));
     if (!Number.isNaN(soloDigitos) && soloDigitos > 0) {
       condiciones.push(
-        or(
-          eq(facturas.numero, soloDigitos),
-          like(clientes.nombre, `%${textoBuscado}%`),
-        ),
+        or(eq(facturas.numero, soloDigitos), like(clientes.nombre, `%${textoBuscado}%`))!,
       );
     } else {
       condiciones.push(like(clientes.nombre, `%${textoBuscado}%`));
@@ -417,7 +422,7 @@ export async function listarFacturas(_usuario: UsuarioSesion, parametros: Filtro
   };
 }
 
-export async function obtenerFactura(_usuario: UsuarioSesion, idFactura: number) {
+export async function obtenerFactura(usuario: UsuarioSesion, idFactura: number) {
   const fila = await db
     .select({
       factura: facturas,
@@ -430,7 +435,7 @@ export async function obtenerFactura(_usuario: UsuarioSesion, idFactura: number)
     .from(facturas)
     .leftJoin(clientes, eq(facturas.clienteId, clientes.id))
     .innerJoin(usuarios, eq(facturas.usuarioId, usuarios.id))
-    .where(eq(facturas.id, idFactura))
+    .where(and(eq(facturas.id, idFactura), eq(facturas.negocioId, usuario.negocioId)))
     .get();
 
   if (!fila) throw noEncontrado("La factura");
@@ -477,7 +482,12 @@ export async function obtenerFactura(_usuario: UsuarioSesion, idFactura: number)
       const filaAdmin = await db
         .select({ id: usuarios.id, nombre: usuarios.nombre })
         .from(usuarios)
-        .where(eq(usuarios.id, factura.usuarioAnulacionId))
+        .where(
+          and(
+            eq(usuarios.id, factura.usuarioAnulacionId),
+            eq(usuarios.negocioId, usuario.negocioId),
+          ),
+        )
         .get();
       if (filaAdmin) usuarioAnulacion = filaAdmin;
     }
@@ -520,7 +530,7 @@ export async function obtenerFactura(_usuario: UsuarioSesion, idFactura: number)
   };
 
   if (factura.formaPago === "cuenta_corriente" && factura.clienteId) {
-    const saldoCliente = await saldoDeCliente(db, factura.clienteId);
+    const saldoCliente = await saldoDeCliente(db, factura.clienteId, usuario.negocioId);
     return { ...respuestaBase, saldoCliente };
   }
 
@@ -529,11 +539,11 @@ export async function obtenerFactura(_usuario: UsuarioSesion, idFactura: number)
 
 export type FacturaCompleta = Awaited<ReturnType<typeof obtenerFactura>>;
 
-async function calcularProximoNumero(conexion: Conexion): Promise<number> {
+async function calcularProximoNumero(conexion: Conexion, negocioId: number): Promise<number> {
   const fila = await conexion
     .select({ ultimo: sql<number>`coalesce(max(${facturas.numero}), 0)` })
     .from(facturas)
-    .where(eq(facturas.puntoVenta, PUNTO_DE_VENTA))
+    .where(and(eq(facturas.negocioId, negocioId), eq(facturas.puntoVenta, PUNTO_DE_VENTA)))
     .get();
   return Number(fila?.ultimo ?? 0) + 1;
 }

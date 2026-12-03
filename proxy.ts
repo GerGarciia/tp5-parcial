@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { NOMBRE_COOKIE_SESION, verificarTokenSesion } from "./lib/sesion";
 
+const RUTAS_PUBLICAS = new Set(["/login", "/registro"]);
+
 export async function proxy(pedido: NextRequest) {
   const { pathname } = pedido.nextUrl;
 
@@ -15,7 +17,7 @@ export async function proxy(pedido: NextRequest) {
   const token = pedido.cookies.get(NOMBRE_COOKIE_SESION)?.value;
   const idUsuario = token ? await verificarTokenSesion(token) : null;
 
-  if (pathname === "/login") {
+  if (RUTAS_PUBLICAS.has(pathname)) {
     return NextResponse.next();
   }
 

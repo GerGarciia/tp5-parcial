@@ -3,8 +3,8 @@ import { Toaster } from "sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Ferretería El Yunque · Gestión Comercial",
-  description: "Sistema de gestión comercial: facturación, control de stock y cuenta corriente",
+  title: "Mostrador · Gestión Comercial",
+  description: "Sistema SaaS de gestión comercial: facturación, control de stock y cuenta corriente",
 };
 
 export default function LayoutRaiz({ children }: { children: React.ReactNode }) {

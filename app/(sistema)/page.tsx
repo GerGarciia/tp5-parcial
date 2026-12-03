@@ -45,6 +45,37 @@ export default async function PaginaTablero() {
         }
       />
 
+      {datosTablero.negocioVacio && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardHeader>
+            <CardTitle>¡Bienvenido a {usuario.negocio.nombre}!</CardTitle>
+            <CardDescription>
+              Tu espacio está listo y completamente privado. Para empezar a vender, creá tus
+              primeras categorías y productos.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Alinear className="gap-2 flex-wrap">
+              <Link href="/productos/categorias">
+                <Button variant="default" size="sm">
+                  1. Crear categorías
+                </Button>
+              </Link>
+              <Link href="/productos">
+                <Button variant="outline" size="sm">
+                  2. Cargar productos
+                </Button>
+              </Link>
+              <Link href="/clientes">
+                <Button variant="outline" size="sm">
+                  3. Cargar clientes
+                </Button>
+              </Link>
+            </Alinear>
+          </CardContent>
+        </Card>
+      )}
+
       <Grilla className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
 
         <Card>

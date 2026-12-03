@@ -11,7 +11,6 @@ import {
   Tags,
   Users,
   Wallet,
-  UserCog,
   KeyRound,
   LogOut,
   Menu,
@@ -41,7 +40,6 @@ const ITEMS_MENU: ItemNavegacion[] = [
   { etiqueta: "Categorías", ruta: "/productos/categorias", icono: Tags, coincidenciaExacta: true },
   { etiqueta: "Clientes", ruta: "/clientes", icono: Users, coincidenciaExacta: true },
   { etiqueta: "Saldos", ruta: "/clientes/saldos", icono: Wallet, coincidenciaExacta: true },
-  { etiqueta: "Usuarios", ruta: "/usuarios", icono: UserCog, soloAdmin: true },
 ];
 
 export function EstructuraAplicacion({
@@ -97,9 +95,9 @@ export function EstructuraAplicacion({
           <Caja className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
             <Store className="size-5" />
           </Caja>
-          <Apilar className="gap-0">
-            <Texto negrita tamano="base">
-              Ferretería El Yunque
+          <Apilar className="gap-0 min-w-0">
+            <Texto negrita tamano="base" className="truncate">
+              {usuario.negocio.nombre}
             </Texto>
             <Texto tamano="xs" tono="suave">
               Gestión comercial
@@ -143,7 +141,7 @@ export function EstructuraAplicacion({
           )}
         >
           <KeyRound className="size-4" />
-          Mi perfil
+          Mi perfil y negocio
         </Link>
       </Apilar>
     </Apilar>

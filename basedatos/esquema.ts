@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, uniqueIndex, index } from "drizzle-orm/sqlite-core";
 
 import { sql } from "drizzle-orm";
 
@@ -7,82 +7,148 @@ const fechaCreacion = () =>
     .notNull()
     .default(sql`(unixepoch() * 1000)`);
 
-export const usuarios = sqliteTable("usuarios", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const negocios = sqliteTable(
+  "negocios",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
 
-  email: text("email").notNull().unique(),
+    nombre: text("nombre").notNull(),
 
-  nombre: text("nombre").notNull(),
+    cuit: text("cuit"),
 
-  hashContrasena: text("hash_contrasena").notNull(),
+    domicilio: text("domicilio"),
 
-  rol: text("rol", { enum: ["admin", "vendedor"] }).notNull(),
+    telefono: text("telefono"),
 
-  activo: integer("activo", { mode: "boolean" }).notNull().default(true),
+    ipRegistro: text("ip_registro"),
 
-  creadoEn: fechaCreacion(),
-});
+    activo: integer("activo", { mode: "boolean" }).notNull().default(true),
 
-export const categorias = sqliteTable("categorias", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [uniqueIndex("negocios_ip_registro_unico").on(tabla.ipRegistro)],
+);
 
-  nombre: text("nombre").notNull().unique(),
+export const usuarios = sqliteTable(
+  "usuarios",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
 
-  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
 
-  creadoEn: fechaCreacion(),
-});
+    email: text("email").notNull().unique(),
 
-export const productos = sqliteTable("productos", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+    nombre: text("nombre").notNull(),
 
-  codigo: text("codigo").notNull().unique(),
+    hashContrasena: text("hash_contrasena").notNull(),
 
-  descripcion: text("descripcion").notNull(),
+    rol: text("rol", { enum: ["admin", "vendedor"] }).notNull(),
 
-  categoriaId: integer("categoria_id")
-    .notNull()
-    .references(() => categorias.id),
+    activo: integer("activo", { mode: "boolean" }).notNull().default(true),
 
-  precio: integer("precio").notNull(),
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [index("usuarios_negocio_idx").on(tabla.negocioId)],
+);
 
-  existencia: integer("existencia").notNull().default(0),
+export const categorias = sqliteTable(
+  "categorias",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
 
-  stockMinimo: integer("stock_minimo").notNull().default(0),
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
 
-  activo: integer("activo", { mode: "boolean" }).notNull().default(true),
+    nombre: text("nombre").notNull(),
 
-  creadoEn: fechaCreacion(),
-});
+    activa: integer("activa", { mode: "boolean" }).notNull().default(true),
 
-export const clientes = sqliteTable("clientes", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [
+    uniqueIndex("categorias_negocio_nombre_unico").on(tabla.negocioId, tabla.nombre),
+  ],
+);
 
-  tipoDoc: text("tipo_doc", { enum: ["DNI", "CUIT"] }).notNull(),
+export const productos = sqliteTable(
+  "productos",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
 
-  nroDoc: text("nro_doc").notNull().unique(),
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
 
-  nombre: text("nombre").notNull(),
+    codigo: text("codigo").notNull(),
 
-  domicilio: text("domicilio"),
+    descripcion: text("descripcion").notNull(),
 
-  telefono: text("telefono"),
+    categoriaId: integer("categoria_id")
+      .notNull()
+      .references(() => categorias.id),
 
-  email: text("email"),
+    precio: integer("precio").notNull(),
 
-  cuentaCorriente: integer("cuenta_corriente", { mode: "boolean" }).notNull().default(false),
+    existencia: integer("existencia").notNull().default(0),
 
-  limiteCredito: integer("limite_credito"),
+    stockMinimo: integer("stock_minimo").notNull().default(0),
 
-  activo: integer("activo", { mode: "boolean" }).notNull().default(true),
+    activo: integer("activo", { mode: "boolean" }).notNull().default(true),
 
-  creadoEn: fechaCreacion(),
-});
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [
+    uniqueIndex("productos_negocio_codigo_unico").on(tabla.negocioId, tabla.codigo),
+    index("productos_negocio_idx").on(tabla.negocioId),
+  ],
+);
+
+export const clientes = sqliteTable(
+  "clientes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
+
+    tipoDoc: text("tipo_doc", { enum: ["DNI", "CUIT"] }).notNull(),
+
+    nroDoc: text("nro_doc").notNull(),
+
+    nombre: text("nombre").notNull(),
+
+    domicilio: text("domicilio"),
+
+    telefono: text("telefono"),
+
+    email: text("email"),
+
+    cuentaCorriente: integer("cuenta_corriente", { mode: "boolean" }).notNull().default(false),
+
+    limiteCredito: integer("limite_credito"),
+
+    activo: integer("activo", { mode: "boolean" }).notNull().default(true),
+
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [
+    uniqueIndex("clientes_negocio_doc_unico").on(tabla.negocioId, tabla.nroDoc),
+    index("clientes_negocio_idx").on(tabla.negocioId),
+  ],
+);
 
 export const facturas = sqliteTable(
   "facturas",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
 
     puntoVenta: integer("punto_venta").notNull(),
 
@@ -117,7 +183,12 @@ export const facturas = sqliteTable(
     creadoEn: fechaCreacion(),
   },
   (tabla) => [
-    uniqueIndex("facturas_numero_unico").on(tabla.puntoVenta, tabla.numero),
+    uniqueIndex("facturas_negocio_numero_unico").on(
+      tabla.negocioId,
+      tabla.puntoVenta,
+      tabla.numero,
+    ),
+    index("facturas_negocio_fecha_idx").on(tabla.negocioId, tabla.fecha),
   ],
 );
 
@@ -144,38 +215,50 @@ export const facturaItems = sqliteTable("factura_items", {
   creadoEn: fechaCreacion(),
 });
 
-export const movimientosStock = sqliteTable("movimientos_stock", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const movimientosStock = sqliteTable(
+  "movimientos_stock",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
 
-  productoId: integer("producto_id")
-    .notNull()
-    .references(() => productos.id),
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
 
-  usuarioId: integer("usuario_id")
-    .notNull()
-    .references(() => usuarios.id),
+    productoId: integer("producto_id")
+      .notNull()
+      .references(() => productos.id),
 
-  facturaId: integer("factura_id").references(() => facturas.id),
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id),
 
-  tipo: text("tipo", { enum: ["venta", "anulacion", "ingreso", "egreso"] }).notNull(),
+    facturaId: integer("factura_id").references(() => facturas.id),
 
-  cantidad: integer("cantidad").notNull(),
+    tipo: text("tipo", { enum: ["venta", "anulacion", "ingreso", "egreso"] }).notNull(),
 
-  existenciaResultante: integer("existencia_resultante").notNull(),
+    cantidad: integer("cantidad").notNull(),
 
-  motivo: text("motivo").notNull(),
+    existenciaResultante: integer("existencia_resultante").notNull(),
 
-  observacion: text("observacion"),
+    motivo: text("motivo").notNull(),
 
-  fecha: integer("fecha", { mode: "timestamp_ms" }).notNull(),
+    observacion: text("observacion"),
 
-  creadoEn: fechaCreacion(),
-});
+    fecha: integer("fecha", { mode: "timestamp_ms" }).notNull(),
+
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [index("movimientos_stock_negocio_idx").on(tabla.negocioId, tabla.fecha)],
+);
 
 export const pagos = sqliteTable(
   "pagos",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
 
     puntoVenta: integer("punto_venta").notNull(),
 
@@ -200,32 +283,46 @@ export const pagos = sqliteTable(
     creadoEn: fechaCreacion(),
   },
   (tabla) => [
-    uniqueIndex("pagos_numero_unico").on(tabla.puntoVenta, tabla.numeroRecibo),
+    uniqueIndex("pagos_negocio_numero_unico").on(
+      tabla.negocioId,
+      tabla.puntoVenta,
+      tabla.numeroRecibo,
+    ),
+    index("pagos_negocio_idx").on(tabla.negocioId),
   ],
 );
 
-export const movimientosCuenta = sqliteTable("movimientos_cuenta", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const movimientosCuenta = sqliteTable(
+  "movimientos_cuenta",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
 
-  clienteId: integer("cliente_id")
-    .notNull()
-    .references(() => clientes.id),
+    negocioId: integer("negocio_id")
+      .notNull()
+      .references(() => negocios.id),
 
-  facturaId: integer("factura_id").references(() => facturas.id),
+    clienteId: integer("cliente_id")
+      .notNull()
+      .references(() => clientes.id),
 
-  pagoId: integer("pago_id").references(() => pagos.id),
+    facturaId: integer("factura_id").references(() => facturas.id),
 
-  tipo: text("tipo", { enum: ["debito", "credito"] }).notNull(),
+    pagoId: integer("pago_id").references(() => pagos.id),
 
-  importe: integer("importe").notNull(),
+    tipo: text("tipo", { enum: ["debito", "credito"] }).notNull(),
 
-  descripcion: text("descripcion").notNull(),
+    importe: integer("importe").notNull(),
 
-  fecha: integer("fecha", { mode: "timestamp_ms" }).notNull(),
+    descripcion: text("descripcion").notNull(),
 
-  creadoEn: fechaCreacion(),
-});
+    fecha: integer("fecha", { mode: "timestamp_ms" }).notNull(),
 
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [index("movimientos_cuenta_negocio_idx").on(tabla.negocioId, tabla.clienteId)],
+);
+
+export type Negocio = typeof negocios.$inferSelect;
 export type Usuario = typeof usuarios.$inferSelect;
 export type Producto = typeof productos.$inferSelect;
 export type Cliente = typeof clientes.$inferSelect;

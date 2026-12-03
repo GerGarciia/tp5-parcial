@@ -1,13 +1,13 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { conSesionApi } from "@/lib/adaptadores";
-import { restablecerContrasena } from "@/servicios/usuarios";
+import { NextResponse } from "next/server";
 
-type ContextoRuta = { params: Promise<{ id: string }> };
-
-export async function POST(_pedido: NextRequest, contexto: ContextoRuta) {
-  return conSesionApi(async (usuario) => {
-    const { id } = await contexto.params;
-    const resultado = await restablecerContrasena(usuario, Number(id));
-    return NextResponse.json(resultado, { status: 200 });
-  });
+export async function POST() {
+  return NextResponse.json(
+    {
+      error: {
+        code: "FUNCION_DESHABILITADA",
+        message: "La gestión de otros usuarios está deshabilitada.",
+      },
+    },
+    { status: 403 },
+  );
 }

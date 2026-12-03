@@ -1,14 +1,13 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { conSesionApi, leerJsonPedido } from "@/lib/adaptadores";
-import { editarUsuario } from "@/servicios/usuarios";
+import { NextResponse } from "next/server";
 
-type ContextoRuta = { params: Promise<{ id: string }> };
-
-export async function PATCH(pedido: NextRequest, contexto: ContextoRuta) {
-  return conSesionApi(async (usuario) => {
-    const { id } = await contexto.params;
-    const cuerpo = await leerJsonPedido(pedido);
-    const usuarioActualizado = await editarUsuario(usuario, Number(id), cuerpo);
-    return NextResponse.json(usuarioActualizado, { status: 200 });
-  });
+export async function PATCH() {
+  return NextResponse.json(
+    {
+      error: {
+        code: "FUNCION_DESHABILITADA",
+        message: "La gestión de otros usuarios está deshabilitada. Solo podés editar tu propio perfil.",
+      },
+    },
+    { status: 403 },
+  );
 }

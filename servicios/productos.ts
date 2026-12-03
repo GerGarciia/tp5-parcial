@@ -24,11 +24,11 @@ type FiltrosProductos = {
 export async function listarProductos(usuario: UsuarioSesion, parametros: FiltrosProductos) {
   const { pagina, tamanoPagina, salto } = leerPaginacion(parametros);
 
-  const condiciones = [];
+  const condiciones = [eq(productos.negocioId, usuario.negocioId)];
 
   if (parametros.q) {
     const textoBuscado = `%${parametros.q}%`;
-    condiciones.push(or(like(productos.codigo, textoBuscado), like(productos.descripcion, textoBuscado)));
+    condiciones.push(or(like(productos.codigo, textoBuscado), like(productos.descripcion, textoBuscado))!);
   }
 
   if (parametros.categoriaId) condiciones.push(eq(productos.categoriaId, Number(parametros.categoriaId)));
@@ -52,8 +52,10 @@ export async function listarProductos(usuario: UsuarioSesion, parametros: Filtro
   return respuestaPaginada(filas.map(aProductoPublico), pagina, tamanoPagina, total);
 }
 
-export async function obtenerProducto(_usuario: UsuarioSesion, idProducto: number) {
-  const fila = await consultaProductos().where(eq(productos.id, idProducto)).get();
+export async function obtenerProducto(usuario: UsuarioSesion, idProducto: number) {
+  const fila = await consultaProductos()
+    .where(and(eq(productos.id, idProducto), eq(productos.negocioId, usuario.negocioId)))
+    .get();
   if (!fila) throw noEncontrado("El producto");
   return aProductoPublico(fila);
 }
@@ -67,14 +69,15 @@ export async function crearProducto(
 
   const datos = validar(esquemaProductoNuevo, datosSinValidar);
 
-  await verificarCodigoLibre(datos.codigo);
+  await verificarCodigoLibre(usuario.negocioId, datos.codigo);
 
-  await verificarCategoriaActiva(datos.categoriaId);
+  await verificarCategoriaActiva(usuario.negocioId, datos.categoriaId);
 
   const idProductoCreado = await db.transaction(async (tx) => {
     const [productoCreado] = await tx
       .insert(productos)
       .values({
+        negocioId: usuario.negocioId,
         codigo: datos.codigo.toUpperCase(),
         descripcion: datos.descripcion,
         categoriaId: datos.categoriaId,
@@ -86,6 +89,7 @@ export async function crearProducto(
 
     if (datos.stockInicial && datos.stockInicial > 0) {
       await moverStock(tx, {
+        negocioId: usuario.negocioId,
         productoId: productoCreado.id,
         cantidad: datos.stockInicial,
         tipo: "ingreso",
@@ -106,17 +110,24 @@ export async function editarProducto(usuario: UsuarioSesion, idProducto: number,
 
   const datos = validar(esquemaProductoEdicion, datosSinValidar);
 
-  const productoExistente = await db.select().from(productos).where(eq(productos.id, idProducto)).get();
+  const productoExistente = await db
+    .select()
+    .from(productos)
+    .where(and(eq(productos.id, idProducto), eq(productos.negocioId, usuario.negocioId)))
+    .get();
   if (!productoExistente) throw noEncontrado("El producto");
 
   if (datos.codigo) {
     datos.codigo = datos.codigo.toUpperCase();
-    await verificarCodigoLibre(datos.codigo, idProducto);
+    await verificarCodigoLibre(usuario.negocioId, datos.codigo, idProducto);
   }
 
-  if (datos.categoriaId) await verificarCategoriaActiva(datos.categoriaId);
+  if (datos.categoriaId) await verificarCategoriaActiva(usuario.negocioId, datos.categoriaId);
 
-  await db.update(productos).set(datos).where(eq(productos.id, idProducto));
+  await db
+    .update(productos)
+    .set(datos)
+    .where(and(eq(productos.id, idProducto), eq(productos.negocioId, usuario.negocioId)));
 
   return obtenerProducto(usuario, idProducto);
 }
@@ -147,10 +158,14 @@ function aProductoPublico(fila: FilaProducto) {
 
 export type ProductoPublico = ReturnType<typeof aProductoPublico>;
 
-async function verificarCodigoLibre(codigo: string, idQueSeEdita?: number) {
+async function verificarCodigoLibre(negocioId: number, codigo: string, idQueSeEdita?: number) {
   const condicion = idQueSeEdita
-    ? and(eq(productos.codigo, codigo.toUpperCase()), ne(productos.id, idQueSeEdita))
-    : eq(productos.codigo, codigo.toUpperCase());
+    ? and(
+        eq(productos.negocioId, negocioId),
+        eq(productos.codigo, codigo.toUpperCase()),
+        ne(productos.id, idQueSeEdita),
+      )
+    : and(eq(productos.negocioId, negocioId), eq(productos.codigo, codigo.toUpperCase()));
 
   const otroProducto = await db.select({ id: productos.id }).from(productos).where(condicion).get();
 
@@ -161,8 +176,12 @@ async function verificarCodigoLibre(codigo: string, idQueSeEdita?: number) {
   }
 }
 
-async function verificarCategoriaActiva(idCategoria: number) {
-  const categoria = await db.select().from(categorias).where(eq(categorias.id, idCategoria)).get();
+async function verificarCategoriaActiva(negocioId: number, idCategoria: number) {
+  const categoria = await db
+    .select()
+    .from(categorias)
+    .where(and(eq(categorias.id, idCategoria), eq(categorias.negocioId, negocioId)))
+    .get();
   if (!categoria || !categoria.activa) {
     throw new ApiError(422, "VALIDACION", "Hay campos con errores.", [
       { campo: "categoriaId", mensaje: "La categoría no existe o está inactiva." },

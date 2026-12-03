@@ -15,6 +15,7 @@ import { exigirAdmin, leerPaginacion, respuestaPaginada, validar, type UsuarioSe
 type TipoMovimiento = "venta" | "anulacion" | "ingreso" | "egreso";
 
 type DatosMovimiento = {
+  negocioId: number;
   productoId: number;
   cantidad: number;
   tipo: TipoMovimiento;
@@ -29,14 +30,20 @@ export async function moverStock(tx: Conexion, datos: DatosMovimiento) {
   const filasModificadas = await tx
     .update(productos)
     .set({ existencia: sql`${productos.existencia} + ${datos.cantidad}` })
-    .where(and(eq(productos.id, datos.productoId), gte(productos.existencia, -datos.cantidad)))
+    .where(
+      and(
+        eq(productos.id, datos.productoId),
+        eq(productos.negocioId, datos.negocioId),
+        gte(productos.existencia, -datos.cantidad),
+      ),
+    )
     .returning({ existencia: productos.existencia });
 
   if (filasModificadas.length === 0) {
     const producto = await tx
       .select({ existencia: productos.existencia, descripcion: productos.descripcion })
       .from(productos)
-      .where(eq(productos.id, datos.productoId))
+      .where(and(eq(productos.id, datos.productoId), eq(productos.negocioId, datos.negocioId)))
       .get();
 
     if (!producto) throw noEncontrado("El producto");
@@ -51,6 +58,7 @@ export async function moverStock(tx: Conexion, datos: DatosMovimiento) {
   const [movimientoCreado] = await tx
     .insert(movimientosStock)
     .values({
+      negocioId: datos.negocioId,
       productoId: datos.productoId,
       usuarioId: datos.usuarioId,
       facturaId: datos.facturaId ?? null,
@@ -80,6 +88,7 @@ export async function registrarMovimientoManual(
 
   const movimientoCreado = await db.transaction(async (tx) => {
     return moverStock(tx, {
+      negocioId: usuario.negocioId,
       productoId: idProducto,
       cantidad: cantidadConSigno,
       tipo: datos.tipo,
@@ -90,7 +99,7 @@ export async function registrarMovimientoManual(
     });
   });
 
-  return buscarMovimientoPublico(movimientoCreado.id);
+  return buscarMovimientoPublico(usuario.negocioId, movimientoCreado.id);
 }
 
 export async function listarMovimientosDeProducto(
@@ -110,10 +119,10 @@ type FiltrosMovimientos = {
   pageSize?: string;
 };
 
-export async function listarMovimientosStock(_usuario: UsuarioSesion, parametros: FiltrosMovimientos) {
+export async function listarMovimientosStock(usuario: UsuarioSesion, parametros: FiltrosMovimientos) {
   const { pagina, tamanoPagina, salto } = leerPaginacion(parametros);
 
-  const condiciones = [];
+  const condiciones = [eq(movimientosStock.negocioId, usuario.negocioId)];
 
   if (parametros.productoId) condiciones.push(eq(movimientosStock.productoId, Number(parametros.productoId)));
 
@@ -179,8 +188,10 @@ function aMovimientoPublico(fila: NonNullable<FilaMovimiento>) {
   };
 }
 
-async function buscarMovimientoPublico(idMovimiento: number) {
-  const fila = await consultaMovimientos().where(eq(movimientosStock.id, idMovimiento)).get();
+async function buscarMovimientoPublico(negocioId: number, idMovimiento: number) {
+  const fila = await consultaMovimientos()
+    .where(and(eq(movimientosStock.id, idMovimiento), eq(movimientosStock.negocioId, negocioId)))
+    .get();
   if (!fila) throw noEncontrado("El movimiento");
   return aMovimientoPublico(fila);
 }

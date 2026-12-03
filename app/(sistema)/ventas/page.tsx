@@ -1,9 +1,8 @@
-import Link from "next/link";                                           
+import Link from "next/link";
 import { ShoppingCart, Eye } from "lucide-react";
 import { exigirUsuarioPagina } from "@/lib/sesion";
 import { listarFacturas } from "@/servicios/facturas";
 import { listarClientes } from "@/servicios/clientes";
-import { listarVendedoresParaFiltro } from "@/servicios/usuarios";
 import { formatearFechaHora, formatearMoneda } from "@/lib/formato";
 import { Button } from "@/componentes/ui/button";
 import { Card } from "@/componentes/ui/card";
@@ -28,11 +27,9 @@ export default async function PaginaFacturas({ searchParams }: Props) {
   const usuario = await exigirUsuarioPagina();
   const parametros = await searchParams;
 
-  const [listado, clientesRes, listaVendedores] = await Promise.all([
+  const [listado, clientesRes] = await Promise.all([
     listarFacturas(usuario, parametros),
-
     listarClientes(usuario, { pageSize: "100" }),
-    listarVendedoresParaFiltro(usuario),
   ]);
 
   return (
@@ -70,11 +67,6 @@ export default async function PaginaFacturas({ searchParams }: Props) {
             ],
           },
           {
-            nombre: "vendedorId",
-            etiqueta: "Todos los vendedores",
-            opciones: listaVendedores.map((v) => ({ valor: String(v.id), texto: v.nombre })),
-          },
-          {
             nombre: "estado",
             etiqueta: "Todos los estados",
             opciones: [
@@ -109,7 +101,7 @@ export default async function PaginaFacturas({ searchParams }: Props) {
                 <TableHead>Número</TableHead>
                 <TableHead>Fecha y hora</TableHead>
                 <TableHead>Cliente</TableHead>
-                <TableHead>Vendedor</TableHead>
+                <TableHead>Responsable</TableHead>
                 <TableHead>Forma de pago</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead className="text-right">Total</TableHead>
