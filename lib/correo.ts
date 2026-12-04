@@ -1,14 +1,14 @@
 import nodemailer from "nodemailer";
 
+const URL_PRODUCCION_DEFECTO = "https://sigmagestion.app";
+
 export function obtenerUrlBasePublica(): string {
   const candidata =
     process.env.APP_URL?.trim() ||
     process.env.NEXT_PUBLIC_APP_URL?.trim() ||
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
-      : "") ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.trim()}` : "") ||
-    "http://localhost:3000";
+    (process.env.NODE_ENV === "production"
+      ? URL_PRODUCCION_DEFECTO
+      : "http://localhost:3000");
 
   return candidata.replace(/\/+$/, "");
 }

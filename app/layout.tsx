@@ -3,6 +3,7 @@ import { Toaster } from "sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://sigmagestion.app"),
   title: "Mostrador · Gestión Comercial",
   description: "Sistema SaaS de gestión comercial: facturación, control de stock y cuenta corriente",
 };

@@ -50,7 +50,7 @@ pnpm run db:verificar
 | `DATABASE_URL` / `TURSO_DATABASE_URL` | Dirección de la base SQLite o Turso | `file:./local.db` | `libsql://<base>-<usuario>.turso.io` |
 | `DATABASE_AUTH_TOKEN` / `TURSO_AUTH_TOKEN` | Token de acceso a Turso | *(vacío)* | `eyJhbGciOi...` |
 | `SESSION_SECRET` | Secreto que firma la cookie `httpOnly` | Cadena de 32+ caracteres | Cadena aleatoria en Vercel |
-| `APP_URL` | URL pública de la aplicación | `http://localhost:3000` | `https://tu-dominio.vercel.app` |
+| `APP_URL` | URL pública de la aplicación | `http://localhost:3000` | `https://sigmagestion.app` |
 | `RESEND_API_KEY` | API key de Resend para correos (opción 1) | *(opcional en dev)* | `re_xxxxxxxxx` |
-| `EMAIL_FROM` | Remitente de los correos de recuperación | `Mostrador <onboarding@resend.dev>` | `Mostrador <no-reply@tudominio.com>` |
+| `EMAIL_FROM` | Remitente de los correos de recuperación | `Mostrador <onboarding@resend.dev>` | `Sigma Gestión <no-reply@sigmagestion.app>` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | Servidor SMTP alternativo (opción 2, ej. Gmail) | *(opcional)* | Credenciales SMTP |
