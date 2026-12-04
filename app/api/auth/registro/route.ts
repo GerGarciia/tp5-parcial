@@ -24,7 +24,7 @@ export async function POST(pedido: NextRequest) {
     const cuerpo = await leerJsonPedido(pedido);
     const ipRegistro = extraerIpDesdeHeaders(pedido.headers);
     const usuario = await registrarNegocio(cuerpo, { ipRegistro });
-    const token = await firmarTokenSesion(usuario.id);
+    const token = await firmarTokenSesion(usuario.id, usuario.sesionVersion);
 
     const respuesta = NextResponse.json(usuario, { status: 201 });
     respuesta.cookies.set(NOMBRE_COOKIE_SESION, token, opcionesCookieSesion());

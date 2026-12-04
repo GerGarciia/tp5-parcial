@@ -46,11 +46,39 @@ export const usuarios = sqliteTable(
 
     rol: text("rol", { enum: ["admin", "vendedor"] }).notNull(),
 
+    sesionVersion: integer("sesion_version").notNull().default(1),
+
     activo: integer("activo", { mode: "boolean" }).notNull().default(true),
 
     creadoEn: fechaCreacion(),
   },
   (tabla) => [index("usuarios_negocio_idx").on(tabla.negocioId)],
+);
+
+export const tokensRecuperacion = sqliteTable(
+  "tokens_recuperacion",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id),
+
+    tokenHash: text("token_hash").notNull(),
+
+    ipSolicitud: text("ip_solicitud"),
+
+    expiraEn: integer("expira_en", { mode: "timestamp_ms" }).notNull(),
+
+    usadoEn: integer("usado_en", { mode: "timestamp_ms" }),
+
+    creadoEn: fechaCreacion(),
+  },
+  (tabla) => [
+    uniqueIndex("tokens_recuperacion_hash_unico").on(tabla.tokenHash),
+    index("tokens_recuperacion_usuario_idx").on(tabla.usuarioId, tabla.creadoEn),
+    index("tokens_recuperacion_ip_idx").on(tabla.ipSolicitud, tabla.creadoEn),
+  ],
 );
 
 export const categorias = sqliteTable(

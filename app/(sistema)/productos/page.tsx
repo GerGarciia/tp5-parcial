@@ -28,6 +28,7 @@ import {
   BotonesEditarProducto,
   BotonesMovimientoStock,
 } from "@/componentes/dominio/acciones-productos";
+import { BotonImportarExcel } from "@/componentes/dominio/importar-excel-productos";
 import { Alinear, Pagina, Texto } from "@/componentes/primitivas/maquetacion";
 
 type Props = { searchParams: Promise<Record<string, string | undefined>> };
@@ -59,7 +60,12 @@ export default async function PaginaProductos({ searchParams }: Props) {
                   Categorías
                 </Button>
               </Link>
-              {esAdmin && <BotonNuevoProducto categorias={listaCategorias} />}
+              {esAdmin && (
+                <>
+                  <BotonImportarExcel />
+                  <BotonNuevoProducto categorias={listaCategorias} />
+                </>
+              )}
             </Alinear>
           }
         />
@@ -201,7 +207,12 @@ export default async function PaginaProductos({ searchParams }: Props) {
                 Categorías
               </Button>
             </Link>
-            {esAdmin && <BotonNuevoProducto categorias={listaCategorias} />}
+            {esAdmin && (
+              <>
+                <BotonImportarExcel />
+                <BotonNuevoProducto categorias={listaCategorias} />
+              </>
+            )}
           </Alinear>
         }
       />

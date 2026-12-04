@@ -17,19 +17,32 @@ function obtenerSecreto(): Uint8Array {
   return new TextEncoder().encode(textoSecreto);
 }
 
-export async function firmarTokenSesion(idUsuario: number): Promise<string> {
-  return new SignJWT({ uid: idUsuario })
+export async function firmarTokenSesion(
+  idUsuario: number,
+  sesionVersion = 1,
+): Promise<string> {
+  return new SignJWT({ uid: idUsuario, sv: sesionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${DURACION_SEGUNDOS}s`)
     .sign(obtenerSecreto());
 }
 
-export async function verificarTokenSesion(token: string): Promise<number | null> {
+export type PayloadSesionVerificada = {
+  idUsuario: number;
+  sesionVersion: number;
+};
+
+export async function verificarTokenSesion(
+  token: string,
+): Promise<PayloadSesionVerificada | null> {
   try {
     const { payload } = await jwtVerify(token, obtenerSecreto());
     const idUsuario = Number(payload.uid);
-    return Number.isInteger(idUsuario) && idUsuario > 0 ? idUsuario : null;
+    const sesionVersion = payload.sv === undefined ? 1 : Number(payload.sv);
+    if (!Number.isInteger(idUsuario) || idUsuario <= 0) return null;
+    if (!Number.isInteger(sesionVersion) || sesionVersion <= 0) return null;
+    return { idUsuario, sesionVersion };
   } catch {
     return null;
   }
@@ -118,10 +131,10 @@ export async function obtenerUsuarioActual(): Promise<UsuarioSesion | null> {
 
   if (!token) return null;
 
-  const idUsuario = await verificarTokenSesion(token);
-  if (!idUsuario) return null;
+  const sesion = await verificarTokenSesion(token);
+  if (!sesion) return null;
 
-  return buscarUsuarioDeSesion(idUsuario);
+  return buscarUsuarioDeSesion(sesion.idUsuario, sesion.sesionVersion);
 }
 
 export async function exigirUsuarioApi(): Promise<UsuarioSesion> {

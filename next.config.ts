@@ -4,11 +4,17 @@ const configuracion: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  serverExternalPackages: ["@libsql/client", "libsql"],
+  serverExternalPackages: ["@libsql/client", "libsql", "exceljs", "nodemailer"],
   turbopack: {},
   webpack: (config, { isServer }) => {
     if (isServer) {
-      config.externals = [...(config.externals || []), "@libsql/client", "libsql"];
+      config.externals = [
+        ...(config.externals || []),
+        "@libsql/client",
+        "libsql",
+        "exceljs",
+        "nodemailer",
+      ];
     }
     return config;
   },

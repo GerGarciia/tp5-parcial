@@ -10,14 +10,27 @@ import {
   negocios,
   pagos,
   productos,
+  tokensRecuperacion,
   usuarios,
 } from "./esquema";
+import { eq } from "drizzle-orm";
 import {
   iniciarSesion,
   cambiarContrasena,
   registrarNegocio,
   buscarUsuarioDeSesion,
 } from "@/servicios/autenticacion";
+import {
+  hashTokenRecuperacion,
+  MENSAJE_SOLICITUD_GENERICO,
+  restablecerContrasenaConToken,
+  solicitarRecuperacionContrasena,
+  verificarTokenRecuperacion,
+} from "@/servicios/recuperacion";
+import {
+  generarPlantillaExcelProductos,
+  importarProductosDesdeExcel,
+} from "@/servicios/importar-excel";
 import { editarMiPerfil } from "@/servicios/usuarios";
 import { editarNegocio, obtenerEstadoNegocio } from "@/servicios/negocio";
 import { listarCategorias, crearCategoria, editarCategoria } from "@/servicios/categorias";
@@ -69,6 +82,7 @@ async function esperarError(promesa: Promise<unknown>, codigoEsperado: string, m
 }
 
 async function limpiarTodo() {
+  await db.delete(tokensRecuperacion);
   await db.delete(movimientosCuenta);
   await db.delete(movimientosStock);
   await db.delete(facturaItems);
@@ -313,6 +327,158 @@ async function ejecutarPruebas() {
     negocioEditado.nombre === "Almacén Norte Renovado" &&
       (await obtenerEstadoNegocio(usuarioB)).negocio.nombre === "Kiosco Sur",
     "Editar Negocio A no afecta a Negocio B",
+  );
+
+  console.log("\n--- 7. Recuperación segura de contraseña ---");
+  const respInexistente = await solicitarRecuperacionContrasena(
+    { email: "noexiste@dominio.test" },
+    { ipSolicitud: "192.0.2.10", omitirEnvioCorreo: true },
+  );
+  afirmar(
+    respInexistente.mensaje === MENSAJE_SOLICITUD_GENERICO,
+    "Email inexistente devuelve el mismo mensaje genérico (sin enumeración de usuarios)",
+  );
+
+  let token1 = "";
+  const respReal1 = await solicitarRecuperacionContrasena(
+    { email: "ana.nueva@almacennorte.test" },
+    {
+      ipSolicitud: "192.0.2.11",
+      omitirEnvioCorreo: true,
+      capturarTokenParaPrueba: (t) => {
+        token1 = t;
+      },
+    },
+  );
+  afirmar(
+    respReal1.mensaje === MENSAJE_SOLICITUD_GENERICO && token1.length === 64,
+    "Token CSPRNG de 256 bits generado con mensaje genérico",
+  );
+
+  const filaTokenBd = await db
+    .select()
+    .from(tokensRecuperacion)
+    .where(eq(tokensRecuperacion.usuarioId, usuarioA.id))
+    .get();
+  afirmar(
+    filaTokenBd !== undefined &&
+      filaTokenBd.tokenHash !== token1 &&
+      filaTokenBd.tokenHash === hashTokenRecuperacion(token1),
+    "En BD solo se guarda el hash SHA-256 del token, nunca el token en texto plano",
+  );
+
+  let token2 = "";
+  await solicitarRecuperacionContrasena(
+    { email: "ana.nueva@almacennorte.test" },
+    {
+      ipSolicitud: "192.0.2.11",
+      omitirEnvioCorreo: true,
+      capturarTokenParaPrueba: (t) => {
+        token2 = t;
+      },
+    },
+  );
+  afirmar(
+    (await verificarTokenRecuperacion(token1)) === false &&
+      (await verificarTokenRecuperacion(token2)) === true,
+    "Solicitar un nuevo enlace invalida inmediatamente el enlace anterior",
+  );
+
+  const sesionAntesReset = await buscarUsuarioDeSesion(usuarioA.id);
+  const versionAntesReset = sesionAntesReset!.sesionVersion;
+
+  await restablecerContrasenaConToken({
+    token: token2,
+    nueva: "claveRecuperada2026",
+    confirmar: "claveRecuperada2026",
+  });
+
+  await esperarError(
+    restablecerContrasenaConToken({
+      token: token2,
+      nueva: "otroIntento2026",
+      confirmar: "otroIntento2026",
+    }),
+    "TOKEN_INVALIDO",
+    "El token de recuperación es de un solo uso y no puede reutilizarse",
+  );
+
+  afirmar(
+    (await buscarUsuarioDeSesion(usuarioA.id, versionAntesReset)) === null,
+    "Restablecer la contraseña invalida todas las sesiones JWT anteriores (sesion_version)",
+  );
+
+  await esperarError(
+    iniciarSesion({ email: "ana.nueva@almacennorte.test", password: "nuevaclave9999" }),
+    "CREDENCIALES_INVALIDAS",
+    "La contraseña vieja deja de funcionar tras recuperar",
+  );
+
+  const loginConNueva = await iniciarSesion({
+    email: "ana.nueva@almacennorte.test",
+    password: "claveRecuperada2026",
+  });
+  afirmar(
+    loginConNueva.sesionVersion === versionAntesReset + 1,
+    "Login funciona con la contraseña nueva y nueva versión de sesión",
+  );
+
+  for (let i = 0; i < 5; i++) {
+    await solicitarRecuperacionContrasena(
+      { email: "rate@test.com" },
+      { ipSolicitud: "192.0.2.99", omitirEnvioCorreo: true },
+    );
+  }
+  await esperarError(
+    solicitarRecuperacionContrasena(
+      { email: "rate@test.com" },
+      { ipSolicitud: "192.0.2.99", omitirEnvioCorreo: true },
+    ),
+    "DEMASIADOS_INTENTOS",
+    "Rate limiting bloquea exceso de solicitudes de recuperación desde la misma IP (429)",
+  );
+
+  console.log("\n--- 8. Importación de productos y categorías desde Excel ---");
+  const bufferPlantilla = await generarPlantillaExcelProductos();
+  const resImport1 = await importarProductosDesdeExcel(
+    usuarioB,
+    bufferPlantilla,
+    "plantilla-productos.xlsx",
+    { actualizarExistentes: false },
+  );
+  afirmar(
+    resImport1.categoriasCreadas === 3 &&
+      resImport1.productosCreados === 2 &&
+      resImport1.errores.length === 0,
+    "Excel crea automáticamente 3 categorías (de hojas Productos y Categorias) y 2 productos con stock",
+  );
+
+  const prodsDespuesExcelA = await listarProductos(usuarioA, {});
+  afirmar(
+    prodsDespuesExcelA.total === 1,
+    "Los productos importados por Excel en Negocio B no aparecen en Negocio A",
+  );
+
+  const resImport2 = await importarProductosDesdeExcel(
+    usuarioB,
+    bufferPlantilla,
+    "plantilla-productos.xlsx",
+    { actualizarExistentes: false },
+  );
+  afirmar(
+    resImport2.productosOmitidos === 2 && resImport2.productosCreados === 0,
+    "Reimportar el mismo Excel sin marcar actualización omite los códigos ya existentes",
+  );
+
+  const resImport3 = await importarProductosDesdeExcel(
+    usuarioB,
+    bufferPlantilla,
+    "plantilla-productos.xlsx",
+    { actualizarExistentes: true },
+  );
+  afirmar(
+    resImport3.productosActualizados === 2 && resImport3.productosCreados === 0,
+    "Reimportar marcando actualización actualiza los productos existentes conservando el stock",
   );
 
   await limpiarTodo();

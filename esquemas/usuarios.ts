@@ -18,7 +18,7 @@ export const esquemaRegistroNegocio = z.strictObject({
   telefono: z.string().trim().max(40, "Teléfono demasiado largo.").optional().or(z.literal("")),
   nombre: z.string().trim().min(2, "Ingresá tu nombre completo."),
   email: z.email("El email no es válido."),
-  password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres."),
+  password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres.").max(128, "Contraseña demasiado larga."),
 });
 
 export const esquemaNegocioEdicion = z.strictObject({
@@ -39,8 +39,29 @@ export const esquemaMiPerfil = z.strictObject({
 
 export const esquemaCambioContrasena = z.strictObject({
   actual: z.string().min(1, "Ingresá tu contraseña actual."),
-  nueva: z.string().min(8, "La contraseña nueva debe tener al menos 8 caracteres."),
+  nueva: z.string().min(8, "La contraseña nueva debe tener al menos 8 caracteres.").max(128, "Contraseña demasiado larga."),
 });
+
+export const esquemaSolicitarRecuperacion = z.strictObject({
+  email: z.email("Ingresá un correo electrónico válido."),
+});
+
+export const esquemaRestablecerContrasena = z
+  .strictObject({
+    token: z
+      .string()
+      .trim()
+      .regex(/^[a-f0-9]{64}$/i, "El enlace de recuperación es inválido."),
+    nueva: z
+      .string()
+      .min(8, "La contraseña nueva debe tener al menos 8 caracteres.")
+      .max(128, "La contraseña es demasiado larga."),
+    confirmar: z.string().min(1, "Confirmá tu nueva contraseña."),
+  })
+  .refine((datos) => datos.nueva === datos.confirmar, {
+    message: "Las contraseñas no coinciden.",
+    path: ["confirmar"],
+  });
 
 export type DatosRegistroNegocio = z.infer<typeof esquemaRegistroNegocio>;
 export type DatosNegocioEdicion = z.infer<typeof esquemaNegocioEdicion>;

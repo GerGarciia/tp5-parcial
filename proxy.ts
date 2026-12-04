@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { NOMBRE_COOKIE_SESION, verificarTokenSesion } from "./lib/sesion";
 
-const RUTAS_PUBLICAS = new Set(["/login", "/registro"]);
+const RUTAS_PUBLICAS = new Set(["/login", "/registro", "/recuperar-contrasena"]);
 
 export async function proxy(pedido: NextRequest) {
   const { pathname } = pedido.nextUrl;

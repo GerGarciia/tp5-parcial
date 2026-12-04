@@ -15,6 +15,7 @@ export type UsuarioSesion = {
   nombre: string;
   email: string;
   rol: "admin" | "vendedor";
+  sesionVersion: number;
   negocioId: number;
   negocio: NegocioSesion;
 };

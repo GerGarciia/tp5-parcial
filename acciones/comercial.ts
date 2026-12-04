@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 
 import { ejecutarAccion } from "@/lib/adaptadores";
+import { firmarTokenSesion, NOMBRE_COOKIE_SESION, opcionesCookieSesion } from "@/lib/sesion";
 
 import { cambiarContrasena } from "@/servicios/autenticacion";
 import { crearCategoria, editarCategoria } from "@/servicios/categorias";
@@ -129,7 +131,10 @@ export async function accionEditarMiPerfil(datosSinValidar: unknown) {
 
 export async function accionCambiarContrasena(datosSinValidar: unknown) {
   return ejecutarAccion(async (usuario) => {
-    await cambiarContrasena(usuario, datosSinValidar);
+    const { nuevaSesionVersion } = await cambiarContrasena(usuario, datosSinValidar);
+    const nuevoToken = await firmarTokenSesion(usuario.id, nuevaSesionVersion);
+    const almacenCookies = await cookies();
+    almacenCookies.set(NOMBRE_COOKIE_SESION, nuevoToken, opcionesCookieSesion());
     return { mensaje: "Contraseña actualizada." };
   });
 }

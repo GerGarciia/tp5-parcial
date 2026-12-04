@@ -10,11 +10,13 @@ import {
   negocios,
   pagos,
   productos,
+  tokensRecuperacion,
   usuarios,
 } from "./esquema";
 
 export async function limpiarBaseDatos() {
   console.log("Vaciando todas las tablas para dejar el sistema limpio...");
+  await db.delete(tokensRecuperacion);
   await db.delete(movimientosCuenta);
   await db.delete(movimientosStock);
   await db.delete(facturaItems);

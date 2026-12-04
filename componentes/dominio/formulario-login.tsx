@@ -75,6 +75,15 @@ export function FormularioLogin() {
             />
           </CampoFormulario>
 
+          <div className="flex justify-end -mt-2">
+            <Link
+              href="/recuperar-contrasena"
+              className="text-xs font-medium text-primary hover:underline"
+            >
+              ¿Olvidaste tu contraseña?
+            </Link>
+          </div>
+
           {errorGeneral && (
             <Texto tamano="xs" tono="peligro" negrita>
               {errorGeneral}

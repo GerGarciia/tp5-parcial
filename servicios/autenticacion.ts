@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/basedatos/conexion";
 import { negocios, usuarios, type Negocio, type Usuario } from "@/basedatos/esquema";
 import {
@@ -26,6 +26,7 @@ export function aUsuarioPublico(fila: Usuario, negocio: Negocio): UsuarioSesion 
     nombre: fila.nombre,
     email: fila.email,
     rol: fila.rol,
+    sesionVersion: fila.sesionVersion,
     negocioId: fila.negocioId,
     negocio: aNegocioPublico(negocio),
   };
@@ -116,6 +117,7 @@ export async function registrarNegocio(
           email: emailNormalizado,
           hashContrasena,
           rol: "admin",
+          sesionVersion: 1,
           activo: true,
         })
         .returning();
@@ -140,7 +142,10 @@ export async function registrarNegocio(
   }
 }
 
-export async function buscarUsuarioDeSesion(idUsuario: number): Promise<UsuarioSesion | null> {
+export async function buscarUsuarioDeSesion(
+  idUsuario: number,
+  sesionVersion?: number,
+): Promise<UsuarioSesion | null> {
   const resultado = await db
     .select({ usuario: usuarios, negocio: negocios })
     .from(usuarios)
@@ -150,10 +155,17 @@ export async function buscarUsuarioDeSesion(idUsuario: number): Promise<UsuarioS
 
   if (!resultado || !resultado.usuario.activo || !resultado.negocio.activo) return null;
 
+  if (sesionVersion !== undefined && resultado.usuario.sesionVersion !== sesionVersion) {
+    return null;
+  }
+
   return aUsuarioPublico(resultado.usuario, resultado.negocio);
 }
 
-export async function cambiarContrasena(usuario: UsuarioSesion, datosSinValidar: unknown) {
+export async function cambiarContrasena(
+  usuario: UsuarioSesion,
+  datosSinValidar: unknown,
+): Promise<{ nuevaSesionVersion: number }> {
   const datos = validar(esquemaCambioContrasena, datosSinValidar);
 
   const filaUsuario = await db
@@ -176,8 +188,14 @@ export async function cambiarContrasena(usuario: UsuarioSesion, datosSinValidar:
 
   const hashNuevo = await bcrypt.hash(datos.nueva, 10);
 
-  await db
+  const [actualizado] = await db
     .update(usuarios)
-    .set({ hashContrasena: hashNuevo })
-    .where(and(eq(usuarios.id, usuario.id), eq(usuarios.negocioId, usuario.negocioId)));
+    .set({
+      hashContrasena: hashNuevo,
+      sesionVersion: sql`${usuarios.sesionVersion} + 1`,
+    })
+    .where(and(eq(usuarios.id, usuario.id), eq(usuarios.negocioId, usuario.negocioId)))
+    .returning({ sesionVersion: usuarios.sesionVersion });
+
+  return { nuevaSesionVersion: actualizado.sesionVersion };
 }
